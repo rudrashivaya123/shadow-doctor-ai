@@ -1,6 +1,8 @@
-import { LayoutDashboard, Stethoscope, Users, History, CreditCard, Zap, Brain } from "lucide-react";
+import { LayoutDashboard, Stethoscope, Users, History, CreditCard, Zap, Brain, BookOpenCheck } from "lucide-react";
+import { useEffect, useState } from "react";
 import { NavLink } from "@/components/NavLink";
-import { useLocation } from "react-router-dom";
+import { useAuth } from "@/hooks/useAuth";
+import { supabase } from "@/integrations/supabase/client";
 import {
   Sidebar,
   SidebarContent,
@@ -26,7 +28,27 @@ const items = [
 export function AppSidebar() {
   const { state } = useSidebar();
   const collapsed = state === "collapsed";
-  const location = useLocation();
+  const { user } = useAuth();
+  const [isAdmin, setIsAdmin] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    setIsAdmin(false);
+    if (user?.id) {
+      void Promise.resolve(supabase.rpc("has_role", { _user_id: user.id, _role: "admin" }))
+        .then(({ data, error }) => {
+          if (active && !error) setIsAdmin(data === true);
+        })
+        .catch(() => {
+          if (active) setIsAdmin(false);
+        });
+    }
+    return () => { active = false; };
+  }, [user?.id]);
+
+  const visibleItems = isAdmin
+    ? [...items, { title: "Knowledge Centre", url: "/dashboard/admin/knowledge-centre", icon: BookOpenCheck }]
+    : items;
 
   return (
     <Sidebar collapsible="icon">
@@ -35,7 +57,7 @@ export function AppSidebar() {
           <SidebarGroupLabel>Menu</SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
-              {items.map((item) => (
+              {visibleItems.map((item) => (
                 <SidebarMenuItem key={item.title}>
                   <SidebarMenuButton asChild>
                     <NavLink

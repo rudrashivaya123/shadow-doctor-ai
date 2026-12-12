@@ -12,8 +12,9 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import AppFooter from "@/components/AppFooter";
 import { supabase } from "@/integrations/supabase/client";
-import { canReviewVersion, validateKnowledgePdf } from "@/pages/knowledgeCentreUtils";
+import { canApproveVerifiedCase, canReviewVersion, validateKnowledgePdf } from "@/pages/knowledgeCentreUtils";
 
 const BUCKET = "medical-knowledge";
 const QUERY_KEY = ["knowledge-centre-admin"];
@@ -53,6 +54,8 @@ interface MedicalDocument {
   license_information: string;
   review_due_date: string | null;
   expires_at: string | null;
+  deidentified: boolean;
+  rights_reviewed: boolean;
   created_at: string;
 }
 
@@ -104,6 +107,8 @@ interface DocumentForm {
   review_due_date: string;
   expires_at: string;
   version_label: string;
+  deidentified: boolean;
+  rights_reviewed: boolean;
 }
 
 type UploadJob =
@@ -116,7 +121,7 @@ const blankSource: SourceForm = {
 const blankDocument: DocumentForm = {
   source_id: "", title: "", document_type: "clinical_guideline", author_publisher: "",
   specialty_id: "", publication_date: "", source_url: "", license_information: "",
-  review_due_date: "", expires_at: "", version_label: "1.0",
+  review_due_date: "", expires_at: "", version_label: "1.0", deidentified: false, rights_reviewed: false,
 };
 
 async function adminRequest<T>(body: Record<string, unknown>): Promise<T> {
@@ -192,6 +197,7 @@ function SelectClass() {
 export default function KnowledgeCentrePage() {
   const queryClient = useQueryClient();
   const [tab, setTab] = useState<Tab>("overview");
+  const [search, setSearch] = useState("");
   const [sourceForm, setSourceForm] = useState<SourceForm>(blankSource);
   const [documentForm, setDocumentForm] = useState<DocumentForm>(blankDocument);
   const [documentFile, setDocumentFile] = useState<File | null>(null);
@@ -259,11 +265,20 @@ export default function KnowledgeCentrePage() {
   const approvedDocuments = documents.filter((document) => {
     const sourceApproved = sourcesById.get(document.source_id || "")?.review_status === "approved";
     const notExpired = !document.expires_at || document.expires_at >= today;
-    return sourceApproved && notExpired && (versionsByDocument.get(document.id) ?? []).some((version) => version.review_status === "approved");
+    const reviewCurrent = !document.review_due_date || document.review_due_date >= today;
+    return sourceApproved && notExpired && reviewCurrent
+      && (versionsByDocument.get(document.id) ?? []).some((version) => version.review_status === "approved");
   }).length;
   const pendingReviews = sources.filter((source) => source.review_status === "pending").length
     + versions.filter((version) => version.review_status === "pending").length;
   const failedJobs = (data?.jobs ?? []).filter((job) => job.status === "failed").length;
+  const normalizedSearch = search.trim().toLowerCase();
+  const filteredSources = sources.filter((source) =>
+    `${source.name} ${source.publisher} ${source.license_information} ${source.provenance_notes}`.toLowerCase().includes(normalizedSearch)
+  );
+  const filteredDocuments = documents.filter((document) =>
+    `${document.title} ${document.author_publisher} ${documentTypeLabel(document.document_type)} ${sourcesById.get(document.source_id || "")?.name || ""} ${specialties.find((item) => item.specialty_id === document.specialty_id)?.name || ""}`.toLowerCase().includes(normalizedSearch)
+  );
 
   const submitSource = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -402,8 +417,9 @@ export default function KnowledgeCentrePage() {
           <section className="grid gap-6 xl:grid-cols-[minmax(0,1.15fr)_minmax(320px,0.85fr)]" aria-labelledby="sources-heading">
             <div className="space-y-4">
               <div><h2 id="sources-heading" className="text-lg font-semibold">Source catalogue</h2><p className="mt-1 text-sm text-muted-foreground">Record publisher, licence, provenance, and review status before attaching documents.</p></div>
+              <Input aria-label="Search sources" placeholder="Search sources, publishers, licences…" value={search} onChange={(event) => setSearch(event.target.value)} />
               <div className="space-y-3">
-                {sources.map((source) => (
+                {filteredSources.map((source) => (
                   <Card key={source.id}>
                     <CardContent className="space-y-3 p-4 sm:p-5">
                       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -428,7 +444,7 @@ export default function KnowledgeCentrePage() {
                     </CardContent>
                   </Card>
                 ))}
-                {sources.length === 0 && <EmptyCard text="No sources yet. Add a source and document its licence before uploading references." />}
+                {filteredSources.length === 0 && <EmptyCard text={sources.length === 0 ? "No sources yet. Add a source and document its licence before uploading references." : "No sources match your search."} />}
               </div>
             </div>
             <Card className="h-fit">
@@ -451,6 +467,7 @@ export default function KnowledgeCentrePage() {
         {tab === "documents" && (
           <section className="space-y-6" aria-labelledby="documents-heading">
             <div><h2 id="documents-heading" className="text-lg font-semibold">Documents and versions</h2><p className="mt-1 text-sm text-muted-foreground">Each PDF is stored privately. New uploads create a separate version and enter the pending review queue.</p></div>
+            <Input aria-label="Search medical documents" placeholder="Search titles, authors, sources, specialties…" value={search} onChange={(event) => setSearch(event.target.value)} />
             <Card>
               <CardHeader><CardTitle className="flex items-center gap-2 text-base"><FilePlus2 className="h-4 w-4 text-primary" aria-hidden="true" /> Add a medical document</CardTitle></CardHeader>
               <CardContent>
@@ -470,6 +487,11 @@ export default function KnowledgeCentrePage() {
                     <Field label="Expiry date (optional)" htmlFor="document-expiry"><Input id="document-expiry" type="date" value={documentForm.expires_at} onChange={(event) => setDocumentForm({ ...documentForm, expires_at: event.target.value })} /></Field>
                     <Field label="Version label" htmlFor="document-version"><Input id="document-version" required maxLength={40} value={documentForm.version_label} onChange={(event) => setDocumentForm({ ...documentForm, version_label: event.target.value })} placeholder="e.g. 2026 edition" /></Field>
                     <Field label="Licence information" htmlFor="document-license"><Input id="document-license" required maxLength={3000} value={documentForm.license_information} onChange={(event) => setDocumentForm({ ...documentForm, license_information: event.target.value })} /></Field>
+                    {documentForm.document_type === "verified_case" && <div className="flex flex-col gap-3 rounded-lg border border-border bg-muted/20 p-3 md:col-span-2 xl:col-span-3">
+                      <p className="text-sm font-medium">Verified case safeguards</p>
+                      <label className="flex items-start gap-2 text-sm"><input type="checkbox" required checked={documentForm.deidentified} onChange={(event) => setDocumentForm({ ...documentForm, deidentified: event.target.checked })} className="mt-1 accent-primary" /><span>The case is de-identified and contains no patient-identifying information.</span></label>
+                      <label className="flex items-start gap-2 text-sm"><input type="checkbox" required checked={documentForm.rights_reviewed} onChange={(event) => setDocumentForm({ ...documentForm, rights_reviewed: event.target.checked })} className="mt-1 accent-primary" /><span>Rights and permission to use this case have been reviewed.</span></label>
+                    </div>}
                     <Field label="PDF file (max 25 MB)" htmlFor="document-file"><Input key={documentFileKey} id="document-file" type="file" accept=".pdf,application/pdf" required onChange={(event) => setDocumentFile(event.target.files?.[0] ?? null)} className="file:mr-3 file:rounded-md file:border-0 file:bg-primary/10 file:px-3 file:py-1 file:text-sm file:font-medium file:text-primary" /></Field>
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/60 pt-4">
@@ -481,7 +503,7 @@ export default function KnowledgeCentrePage() {
             </Card>
 
             <div className="space-y-4">
-              {documents.map((document) => {
+              {filteredDocuments.map((document) => {
                 const source = sourcesById.get(document.source_id || "");
                 const documentVersions = versionsByDocument.get(document.id) ?? [];
                 return <Card key={document.id}>
@@ -501,11 +523,11 @@ export default function KnowledgeCentrePage() {
                     <div className="grid gap-2 text-sm sm:grid-cols-3">
                       <p><span className="text-muted-foreground">Publisher: </span>{document.author_publisher || "—"}</p>
                       <p><span className="text-muted-foreground">Published: </span>{dateLabel(document.publication_date)}</p>
-              <p><span className="text-muted-foreground">Review due: </span>{dateLabel(document.review_due_date)}</p>
-              <p><span className="text-muted-foreground">Expires: </span>{dateLabel(document.expires_at)}</p>
+                      <p><span className="text-muted-foreground">Review due: </span>{dateLabel(document.review_due_date)}</p>
+                      <p><span className="text-muted-foreground">Expires: </span>{dateLabel(document.expires_at)}</p>
                     </div>
                     {document.source_url && <p className="break-all text-xs text-muted-foreground">{document.source_url}</p>}
-            <p className="text-xs text-muted-foreground"><span className="font-medium text-foreground">Licence: </span>{document.license_information}</p>
+                    <p className="text-xs text-muted-foreground"><span className="font-medium text-foreground">Licence: </span>{document.license_information}</p>
                     {documentVersions.length > 0 ? <div className="space-y-2 border-t border-border/60 pt-3">
                       {documentVersions.map((version) => (
                         <div key={version.id} className="flex flex-col justify-between gap-3 rounded-lg bg-muted/30 p-3 sm:flex-row sm:items-center">
@@ -515,7 +537,7 @@ export default function KnowledgeCentrePage() {
                             <StatusBadge status={version.review_status} />
                           </div>
                           {version.review_status === "pending" && <div className="flex gap-2 sm:justify-end">
-                            <Button type="button" size="sm" onClick={() => reviewMutation.mutate({ action: "review_version", version_id: version.id, decision: "approved" })} disabled={reviewMutation.isPending || !canReviewVersion(source?.review_status, version.review_status)}>
+                            <Button type="button" size="sm" onClick={() => reviewMutation.mutate({ action: "review_version", version_id: version.id, decision: "approved" })} disabled={reviewMutation.isPending || !canReviewVersion(source?.review_status, version.review_status) || !canApproveVerifiedCase(document.document_type, document.deidentified, document.rights_reviewed)}>
                               <Check className="mr-1 h-4 w-4" aria-hidden="true" /> Approve
                             </Button>
                             <Button type="button" size="sm" variant="outline" onClick={() => reviewMutation.mutate({ action: "review_version", version_id: version.id, decision: "rejected", review_notes: "Document rejected during administrator review." })} disabled={reviewMutation.isPending}>
@@ -534,7 +556,7 @@ export default function KnowledgeCentrePage() {
                   </CardContent>
                 </Card>;
               })}
-              {documents.length === 0 && <EmptyCard text="No medical documents yet. Add a source first, then upload a licensed PDF." />}
+              {filteredDocuments.length === 0 && <EmptyCard text={documents.length === 0 ? "No medical documents yet. Add a source first, then upload a licensed PDF." : "No documents match your search."} />}
             </div>
           </section>
         )}
@@ -544,6 +566,7 @@ export default function KnowledgeCentrePage() {
           <p className="mt-1">{data.jobs.filter((job) => job.status === "failed").length} failed processing jobs · PDF processing and clinical retrieval are not enabled in this phase.</p>
         </footer>
       </div>
+      <AppFooter />
     </main>
   );
 }

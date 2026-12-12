@@ -15,6 +15,13 @@
       "when": 1797045489203,
       "tag": "0001_tighten_knowledge_admin_access",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797046329221,
+      "tag": "0002_verify_case_provenance_and_document_deduplication",
+      "breakpoints": true
     }
   ]
 }

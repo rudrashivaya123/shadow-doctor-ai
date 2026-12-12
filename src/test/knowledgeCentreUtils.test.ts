@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canReviewVersion, MAX_KNOWLEDGE_PDF_BYTES, validateKnowledgePdf } from "@/pages/knowledgeCentreUtils";
+import { canApproveVerifiedCase, canReviewVersion, MAX_KNOWLEDGE_PDF_BYTES, validateKnowledgePdf } from "@/pages/knowledgeCentreUtils";
 
 describe("Knowledge Centre safeguards", () => {
   it("accepts a PDF only when its name and file signature agree", async () => {
@@ -23,5 +23,12 @@ describe("Knowledge Centre safeguards", () => {
     expect(canReviewVersion("rejected", "pending")).toBe(false);
     expect(canReviewVersion("approved", "approved")).toBe(false);
     expect(canReviewVersion("approved", "pending")).toBe(true);
+  });
+
+  it("requires de-identification and rights review before verified-case approval", () => {
+    expect(canApproveVerifiedCase("verified_case", false, false)).toBe(false);
+    expect(canApproveVerifiedCase("verified_case", true, false)).toBe(false);
+    expect(canApproveVerifiedCase("verified_case", true, true)).toBe(true);
+    expect(canApproveVerifiedCase("research", false, false)).toBe(true);
   });
 });

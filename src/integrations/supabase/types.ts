@@ -194,12 +194,14 @@ export type Database = {
           author_publisher: string
           created_at: string
           created_by: string
+          deidentified: boolean
           document_type: string
           expires_at: string | null
           id: string
           license_information: string
           publication_date: string | null
           review_due_date: string | null
+          rights_reviewed: boolean
           source_id: string | null
           source_url: string | null
           specialty_id: string
@@ -211,12 +213,14 @@ export type Database = {
           author_publisher?: string
           created_at?: string
           created_by: string
+          deidentified?: boolean
           document_type: string
           expires_at?: string | null
           id?: string
           license_information: string
           publication_date?: string | null
           review_due_date?: string | null
+          rights_reviewed?: boolean
           source_id?: string | null
           source_url?: string | null
           specialty_id: string
@@ -227,12 +231,14 @@ export type Database = {
           author_publisher?: string
           created_at?: string
           created_by?: string
+          deidentified?: boolean
           document_type?: string
           expires_at?: string | null
           id?: string
           license_information?: string
           publication_date?: string | null
           review_due_date?: string | null
+          rights_reviewed?: boolean
           source_id?: string | null
           source_url?: string | null
           specialty_id?: string

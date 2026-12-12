@@ -8,7 +8,12 @@ export async function validateKnowledgePdf(file: File | null): Promise<string | 
 
   let signature = "";
   try {
-    signature = await file.slice(0, 5).text();
+    signature = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : "");
+      reader.onerror = () => reject(new Error("Could not read the file header"));
+      reader.readAsText(file.slice(0, 5));
+    });
   } catch {
     return "The selected file could not be checked. Choose a valid PDF.";
   }
@@ -17,4 +22,8 @@ export async function validateKnowledgePdf(file: File | null): Promise<string | 
 
 export function canReviewVersion(sourceStatus: string | null | undefined, versionStatus: string): boolean {
   return sourceStatus === "approved" && versionStatus === "pending";
+}
+
+export function canApproveVerifiedCase(documentType: string, deidentified: boolean, rightsReviewed: boolean): boolean {
+  return documentType !== "verified_case" || (deidentified && rightsReviewed);
 }

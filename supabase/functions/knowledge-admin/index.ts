@@ -61,6 +61,8 @@ const bodySchema = z.discriminatedUnion("action", [
     license_information: text(3000, 3),
     review_due_date: optionalDate,
     expires_at: optionalDate,
+    deidentified: z.boolean(),
+    rights_reviewed: z.boolean(),
     version_label: text(40, 1),
     storage_path: z.string().regex(STORAGE_PATH),
   }).strict(),
@@ -83,6 +85,38 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
   status,
   headers: { ...corsHeaders, "Content-Type": "application/json" },
 });
+
+async function inspectPdfUpload(
+  admin: ReturnType<typeof createClient>,
+  storagePath: string,
+): Promise<{ sha256?: string; error?: string }> {
+  const { data: fileInfo, error: infoError } = await admin.storage.from(BUCKET).info(storagePath);
+  if (infoError || !fileInfo) return { error: "The uploaded PDF could not be found" };
+  const metadata = fileInfo.metadata as Record<string, unknown> | null;
+  const reportedType = typeof metadata?.mimetype === "string" ? metadata.mimetype : null;
+  const reportedSize = typeof metadata?.size === "number" ? metadata.size : null;
+  if (reportedType && reportedType !== "application/pdf") return { error: "Only PDF files are accepted" };
+  if (reportedSize !== null && (reportedSize <= 0 || reportedSize > 25_000_000)) {
+    return { error: "PDF files must be between 1 byte and 25 MB" };
+  }
+
+  const { data: blob, error: downloadError } = await admin.storage.from(BUCKET).download(storagePath);
+  if (downloadError || !blob) return { error: "The uploaded PDF could not be read" };
+  if (blob.size <= 0 || blob.size > 25_000_000) return { error: "PDF files must be between 1 byte and 25 MB" };
+  const bytes = await blob.arrayBuffer();
+  const signature = new TextDecoder().decode(bytes.slice(0, 5));
+  if (!signature.startsWith("%PDF-")) return { error: "The uploaded file is not a valid PDF" };
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  const sha256 = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  return { sha256 };
+}
+
+async function isDuplicatePdf(admin: ReturnType<typeof createClient>, sha256: string): Promise<boolean> {
+  const { data, error } = await admin.from("medical_document_versions")
+    .select("id").eq("content_sha256", sha256).limit(1).maybeSingle();
+  if (error) throw new Error("Could not check for duplicate document content");
+  return Boolean(data);
+}
 
 async function writeAudit(
   client: ReturnType<typeof createClient>,
@@ -225,11 +259,18 @@ Deno.serve(async (req) => {
       if (sourceError || !source || source.review_status === "rejected") {
         return json({ error: "Select an available, non-rejected source" }, 400);
       }
-      const { data: fileInfo, error: fileError } = await admin.storage.from(BUCKET).info(input.storage_path);
-      if (fileError || !fileInfo) return json({ error: "The uploaded PDF could not be found" }, 400);
-      if (fileInfo.metadata?.mimetype && fileInfo.metadata.mimetype !== "application/pdf") {
+      const pdf = await inspectPdfUpload(admin, input.storage_path);
+      if (pdf.error || !pdf.sha256) {
         await admin.storage.from(BUCKET).remove([input.storage_path]);
-        return json({ error: "Only PDF files are accepted" }, 400);
+        return json({ error: pdf.error || "The uploaded PDF could not be checked" }, 400);
+      }
+      if (await isDuplicatePdf(admin, pdf.sha256)) {
+        await admin.storage.from(BUCKET).remove([input.storage_path]);
+        return json({ error: "This PDF is already stored. Use its existing document or upload a new edition." }, 409);
+      }
+      if (input.document_type === "verified_case" && (!input.deidentified || !input.rights_reviewed)) {
+        await admin.storage.from(BUCKET).remove([input.storage_path]);
+        return json({ error: "Verified cases must be de-identified and rights-reviewed before upload" }, 400);
       }
       const { data: document, error: documentError } = await admin.from("medical_documents").insert({
         source_id: input.source_id,
@@ -242,6 +283,8 @@ Deno.serve(async (req) => {
         license_information: input.license_information,
         review_due_date: input.review_due_date || null,
         expires_at: input.expires_at || null,
+        deidentified: input.deidentified,
+        rights_reviewed: input.rights_reviewed,
         created_by: user.id,
       }).select("id").single();
       if (documentError || !document) {
@@ -253,6 +296,7 @@ Deno.serve(async (req) => {
         document_id: document.id,
         version_label: input.version_label,
         storage_path: input.storage_path,
+        content_sha256: pdf.sha256,
         uploaded_by: user.id,
       }).select("*").single();
       if (versionError || !version) {
@@ -275,16 +319,20 @@ Deno.serve(async (req) => {
           .eq("id", document.source_id).maybeSingle();
         if (source?.review_status === "rejected") return json({ error: "A rejected source cannot receive new versions" }, 409);
       }
-      const { data: fileInfo, error: fileError } = await admin.storage.from(BUCKET).info(input.storage_path);
-      if (fileError || !fileInfo) return json({ error: "The uploaded PDF could not be found" }, 400);
-      if (fileInfo.metadata?.mimetype && fileInfo.metadata.mimetype !== "application/pdf") {
+      const pdf = await inspectPdfUpload(admin, input.storage_path);
+      if (pdf.error || !pdf.sha256) {
         await admin.storage.from(BUCKET).remove([input.storage_path]);
-        return json({ error: "Only PDF files are accepted" }, 400);
+        return json({ error: pdf.error || "The uploaded PDF could not be checked" }, 400);
+      }
+      if (await isDuplicatePdf(admin, pdf.sha256)) {
+        await admin.storage.from(BUCKET).remove([input.storage_path]);
+        return json({ error: "This PDF is already stored. Use its existing document or upload a new edition." }, 409);
       }
       const { data: version, error } = await admin.from("medical_document_versions").insert({
         document_id: input.document_id,
         version_label: input.version_label,
         storage_path: input.storage_path,
+        content_sha256: pdf.sha256,
         uploaded_by: user.id,
       }).select("*").single();
       if (error || !version) {
@@ -301,13 +349,19 @@ Deno.serve(async (req) => {
       if (versionError || !version) return json({ error: "Document version not found" }, 404);
       if (input.decision === "approved") {
         const { data: document } = await admin.from("medical_documents")
-          .select("id,source_id,expires_at").eq("id", version.document_id).maybeSingle();
+          .select("id,source_id,expires_at,review_due_date,document_type,deidentified,rights_reviewed").eq("id", version.document_id).maybeSingle();
         if (!document?.source_id) return json({ error: "Approve the linked source before approving this document" }, 409);
         const { data: source } = await admin.from("medical_sources")
           .select("review_status").eq("id", document.source_id).maybeSingle();
         if (source?.review_status !== "approved") return json({ error: "Approve the linked source before approving this document" }, 409);
         if (document.expires_at && document.expires_at < new Date().toISOString().slice(0, 10)) {
           return json({ error: "An expired document cannot be approved" }, 409);
+        }
+        if (document.review_due_date && document.review_due_date < new Date().toISOString().slice(0, 10)) {
+          return json({ error: "A document past its review due date cannot be approved" }, 409);
+        }
+        if (document.document_type === "verified_case" && (!document.deidentified || !document.rights_reviewed)) {
+          return json({ error: "Verified cases must be de-identified and rights-reviewed before approval" }, 409);
         }
       }
       const { data, error } = await admin.from("medical_document_versions").update({
