@@ -1,0 +1,20 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1797045192106,
+      "tag": "0000_knowledge_centre_security_foundation",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797045489203,
+      "tag": "0001_tighten_knowledge_admin_access",
+      "breakpoints": true
+    }
+  ]
+}

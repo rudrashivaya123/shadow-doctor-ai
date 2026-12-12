@@ -32,6 +32,8 @@ const SupportPage = lazy(() => import("./pages/SupportPage"));
 const MedicalDisclaimerPage = lazy(() => import("./pages/MedicalDisclaimerPage"));
 const AIDisclaimerPage = lazy(() => import("./pages/AIDisclaimerPage"));
 const DataConsentPage = lazy(() => import("./pages/DataConsentPage"));
+const AdminDashboard = lazy(() => import("./pages/AdminDashboard"));
+const KnowledgeCentrePage = lazy(() => import("./pages/KnowledgeCentrePage"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 
 const RouteFallback = () => (
@@ -124,6 +126,8 @@ const App = () => (
             <Route path="/data-consent" element={<DataConsentPage />} />
             <Route path="/contact" element={<ContactPage />} />
             <Route path="/support" element={<SupportPage />} />
+            <Route path="/dashboard/admin/knowledge-centre" element={<ProtectedRoute><KnowledgeCentrePage /></ProtectedRoute>} />
+            <Route path="/dashboard/admin" element={<ProtectedRoute><AdminDashboard /></ProtectedRoute>} />
             <Route path="/dashboard/*" element={<ProtectedRoute><ProtectedApp /></ProtectedRoute>} />
             <Route path="*" element={<NotFound />} />
           </Routes>

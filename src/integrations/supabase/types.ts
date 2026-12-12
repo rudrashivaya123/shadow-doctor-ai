@@ -16,7 +16,7 @@ export type Database = {
     Tables: {
       consultations: {
         Row: {
-          analysis: Json
+          analysis: NonNullable<Json>
           created_at: string
           id: string
           language: string
@@ -26,8 +26,9 @@ export type Database = {
           symptoms: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
-          analysis: Json
+          analysis: NonNullable<Json>
           created_at?: string
           id?: string
           language?: string
@@ -38,7 +39,7 @@ export type Database = {
           user_id: string
         }
         Update: {
-          analysis?: Json
+          analysis?: NonNullable<Json>
           created_at?: string
           id?: string
           language?: string
@@ -58,6 +59,285 @@ export type Database = {
           },
         ]
       }
+      document_processing_jobs: {
+        Row: {
+          attempt_count: number
+          completed_at: string | null
+          created_at: string
+          error_code: string | null
+          id: string
+          job_type: string
+          started_at: string | null
+          status: string
+          updated_at: string
+          version_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          attempt_count?: number
+          completed_at?: string | null
+          created_at?: string
+          error_code?: string | null
+          id?: string
+          job_type: string
+          started_at?: string | null
+          status?: string
+          updated_at?: string
+          version_id: string
+        }
+        Update: {
+          attempt_count?: number
+          completed_at?: string | null
+          created_at?: string
+          error_code?: string | null
+          id?: string
+          job_type?: string
+          started_at?: string | null
+          status?: string
+          updated_at?: string
+          version_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "document_processing_jobs_version_id_fkey"
+            columns: ["version_id"]
+            isOneToOne: false
+            referencedRelation: "medical_document_versions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      knowledge_audit_logs: {
+        Row: {
+          action: string
+          actor_id: string
+          created_at: string
+          details: NonNullable<Json>
+          entity_id: string | null
+          entity_type: string
+          id: string
+        }
+        ComputedFields: never
+        Insert: {
+          action: string
+          actor_id: string
+          created_at?: string
+          details?: NonNullable<Json>
+          entity_id?: string | null
+          entity_type: string
+          id?: string
+        }
+        Update: {
+          action?: string
+          actor_id?: string
+          created_at?: string
+          details?: NonNullable<Json>
+          entity_id?: string | null
+          entity_type?: string
+          id?: string
+        }
+        Relationships: []
+      }
+      medical_document_versions: {
+        Row: {
+          content_sha256: string | null
+          document_id: string
+          id: string
+          review_notes: string
+          review_status: string
+          reviewed_at: string | null
+          reviewed_by: string | null
+          storage_path: string
+          uploaded_at: string
+          uploaded_by: string
+          version_label: string
+        }
+        ComputedFields: never
+        Insert: {
+          content_sha256?: string | null
+          document_id: string
+          id?: string
+          review_notes?: string
+          review_status?: string
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          storage_path: string
+          uploaded_at?: string
+          uploaded_by: string
+          version_label: string
+        }
+        Update: {
+          content_sha256?: string | null
+          document_id?: string
+          id?: string
+          review_notes?: string
+          review_status?: string
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          storage_path?: string
+          uploaded_at?: string
+          uploaded_by?: string
+          version_label?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "medical_document_versions_document_id_fkey"
+            columns: ["document_id"]
+            isOneToOne: false
+            referencedRelation: "medical_documents"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      medical_documents: {
+        Row: {
+          author_publisher: string
+          created_at: string
+          created_by: string
+          document_type: string
+          expires_at: string | null
+          id: string
+          license_information: string
+          publication_date: string | null
+          review_due_date: string | null
+          source_id: string | null
+          source_url: string | null
+          specialty_id: string
+          title: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          author_publisher?: string
+          created_at?: string
+          created_by: string
+          document_type: string
+          expires_at?: string | null
+          id?: string
+          license_information: string
+          publication_date?: string | null
+          review_due_date?: string | null
+          source_id?: string | null
+          source_url?: string | null
+          specialty_id: string
+          title: string
+          updated_at?: string
+        }
+        Update: {
+          author_publisher?: string
+          created_at?: string
+          created_by?: string
+          document_type?: string
+          expires_at?: string | null
+          id?: string
+          license_information?: string
+          publication_date?: string | null
+          review_due_date?: string | null
+          source_id?: string | null
+          source_url?: string | null
+          specialty_id?: string
+          title?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "medical_documents_source_id_fkey"
+            columns: ["source_id"]
+            isOneToOne: false
+            referencedRelation: "medical_sources"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "medical_documents_specialty_id_fkey"
+            columns: ["specialty_id"]
+            isOneToOne: false
+            referencedRelation: "medical_specialties"
+            referencedColumns: ["specialty_id"]
+          },
+        ]
+      }
+      medical_sources: {
+        Row: {
+          created_at: string
+          created_by: string
+          id: string
+          license_information: string
+          name: string
+          provenance_notes: string
+          publisher: string
+          review_notes: string
+          review_status: string
+          reviewed_at: string | null
+          reviewed_by: string | null
+          source_url: string | null
+          specialty_id: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          created_by: string
+          id?: string
+          license_information: string
+          name: string
+          provenance_notes?: string
+          publisher?: string
+          review_notes?: string
+          review_status?: string
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          source_url?: string | null
+          specialty_id?: string | null
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string
+          id?: string
+          license_information?: string
+          name?: string
+          provenance_notes?: string
+          publisher?: string
+          review_notes?: string
+          review_status?: string
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          source_url?: string | null
+          specialty_id?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "medical_sources_specialty_id_fkey"
+            columns: ["specialty_id"]
+            isOneToOne: false
+            referencedRelation: "medical_specialties"
+            referencedColumns: ["specialty_id"]
+          },
+        ]
+      }
+      medical_specialties: {
+        Row: {
+          is_active: boolean
+          name: string
+          sort_order: number
+          specialty_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          is_active?: boolean
+          name: string
+          sort_order: number
+          specialty_id: string
+        }
+        Update: {
+          is_active?: boolean
+          name?: string
+          sort_order?: number
+          specialty_id?: string
+        }
+        Relationships: []
+      }
       patients: {
         Row: {
           age: number | null
@@ -68,6 +348,7 @@ export type Database = {
           phone: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           age?: number | null
           created_at?: string
@@ -99,6 +380,7 @@ export type Database = {
           status: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           amount?: number
           created_at?: string
@@ -133,6 +415,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -174,6 +457,7 @@ export type Database = {
           updated_at: string
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           device_id: string
@@ -208,15 +492,46 @@ export type Database = {
         }
         Relationships: []
       }
+      user_roles: {
+        Row: {
+          assigned_at: string
+          assigned_by: string | null
+          id: string
+          role: Database["public"]["Enums"]["app_role"]
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          assigned_at?: string
+          assigned_by?: string | null
+          id?: string
+          role: Database["public"]["Enums"]["app_role"]
+          user_id: string
+        }
+        Update: {
+          assigned_at?: string
+          assigned_by?: string | null
+          id?: string
+          role?: Database["public"]["Enums"]["app_role"]
+          user_id?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      has_role: {
+        Args: {
+          _role: Database["public"]["Enums"]["app_role"]
+          _user_id: string
+        }
+        Returns: boolean
+      }
     }
     Enums: {
-      [_ in never]: never
+      app_role: "admin" | "moderator" | "user"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -343,6 +658,8 @@ export type CompositeTypes<
 
 export const Constants = {
   public: {
-    Enums: {},
+    Enums: {
+      app_role: ["admin", "moderator", "user"],
+    },
   },
 } as const

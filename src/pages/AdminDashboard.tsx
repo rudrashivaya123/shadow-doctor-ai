@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  LayoutDashboard, Users, CreditCard, LogOut, Loader2,
+  LayoutDashboard, Users, CreditCard, LogOut, Loader2, BookOpenCheck,
   IndianRupee, UserCheck, Receipt,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -73,7 +73,7 @@ const AdminDashboard = () => {
       );
       if (res.status === 403 || res.status === 401) {
         // Not an admin — redirect away without disclosing why
-        navigate("/admin-secret-shadowmd", { replace: true });
+        navigate("/", { replace: true });
         return;
       }
       if (!res.ok) throw new Error("Failed to fetch admin data");
@@ -141,6 +141,14 @@ const AdminDashboard = () => {
               {item.label}
             </button>
           ))}
+          <button
+            type="button"
+            onClick={() => navigate("/dashboard/admin/knowledge-centre")}
+            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-colors text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+          >
+            <BookOpenCheck className="h-4 w-4" />
+            Knowledge Centre
+          </button>
         </nav>
         <div className="p-3 border-t border-border/40">
           <Button variant="ghost" size="sm" className="w-full justify-start gap-2 text-muted-foreground" onClick={handleSignOut}>

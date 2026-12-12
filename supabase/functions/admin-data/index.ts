@@ -1,16 +1,10 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient } from "npm:@supabase/supabase-js@2";
+import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { adminActionBody, parseBody } from "../_shared/validation.ts";
-
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-};
-
-const ADMIN_EMAIL = "shadowmd.app@gmail.com";
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
-    return new Response(null, { headers: corsHeaders });
+    return new Response("ok", { headers: corsHeaders });
   }
 
   try {
@@ -36,10 +30,15 @@ Deno.serve(async (req) => {
       });
     }
 
-    const adminClient = createClient(
-      Deno.env.get("SUPABASE_URL")!,
-      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
-    );
+    const projectUrl = Deno.env.get("SUPABASE_URL");
+    const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+    if (!projectUrl || !serviceRoleKey) {
+      return new Response(JSON.stringify({ error: "Admin service unavailable" }), {
+        status: 500,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+    const createAdminClient = () => createClient(projectUrl, serviceRoleKey);
 
     // Check request body for action-based routing
     let body: any = {};
@@ -69,6 +68,7 @@ Deno.serve(async (req) => {
 
       // Force end date to a past timestamp — ignore client-supplied value to prevent trial extension
       const pastDate = new Date(Date.now() - 60_000).toISOString();
+      const adminClient = createAdminClient();
 
       const { error: updateError } = await adminClient
         .from("subscriptions")
@@ -92,7 +92,28 @@ Deno.serve(async (req) => {
       });
     }
 
-    // ─── Action: set-test-trial (create a 2-minute trial for testing) ───
+    // Administrator-only actions use a protected role, never an email comparison.
+    const { data: isAdmin, error: roleError } = await supabaseUser.rpc("has_role", {
+      _user_id: user.id,
+      _role: "admin",
+    });
+    if (roleError) {
+      console.error("Admin role verification failed:", roleError.code);
+      return new Response(JSON.stringify({ error: "Could not verify access" }), {
+        status: 500,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+    if (!isAdmin) {
+      return new Response(JSON.stringify({ error: "Forbidden" }), {
+        status: 403,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    const adminClient = createAdminClient();
+
+    // ─── Action: set-test-trial (admin-only, still limited to the caller) ───
     if (body?.action === "set-test-trial") {
       const targetUserId = body.user_id;
       if (targetUserId !== user.id) {
@@ -128,15 +149,7 @@ Deno.serve(async (req) => {
       });
     }
 
-    // ─── Default: Admin dashboard data (admin-only) ───
-    const email = user.email;
-    if (email?.toLowerCase() !== ADMIN_EMAIL) {
-      return new Response(JSON.stringify({ error: "Forbidden" }), {
-        status: 403,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-
+    // ─── Default: Admin dashboard data ───
     const { data: authUsers } = await adminClient.auth.admin.listUsers({ perPage: 1000 });
     const allUsers = authUsers?.users || [];
 
