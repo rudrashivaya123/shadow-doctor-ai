@@ -3,4 +3,4 @@ Allow: /
 Disallow: /dashboard
 Disallow: /auth
 
-Sitemap: https://assist-pulse-aid.lovable.app/sitemap.xml
+Sitemap: https://shadowmd.live/sitemap.xml
