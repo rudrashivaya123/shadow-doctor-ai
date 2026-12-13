@@ -409,6 +409,180 @@ export type Database = {
         }
         Relationships: []
       }
+      radiology_report_images: {
+        Row: {
+          created_at: string
+          id: string
+          mime_type: string
+          original_name: string
+          rendered_storage_path: string | null
+          report_id: string
+          size_bytes: number
+          sort_order: number
+          storage_path: string
+          upload_status: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          mime_type: string
+          original_name: string
+          rendered_storage_path?: string | null
+          report_id: string
+          size_bytes: number
+          sort_order?: number
+          storage_path: string
+          upload_status?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          mime_type?: string
+          original_name?: string
+          rendered_storage_path?: string | null
+          report_id?: string
+          size_bytes?: number
+          sort_order?: number
+          storage_path?: string
+          upload_status?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "radiology_report_images_report_id_fkey"
+            columns: ["report_id"]
+            isOneToOne: false
+            referencedRelation: "radiology_reports"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      radiology_report_versions: {
+        Row: {
+          created_at: string
+          id: string
+          report_data: NonNullable<Json>
+          report_id: string
+          source: string
+          user_id: string
+          version_number: number
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          report_data: NonNullable<Json>
+          report_id: string
+          source: string
+          user_id: string
+          version_number: number
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          report_data?: NonNullable<Json>
+          report_id?: string
+          source?: string
+          user_id?: string
+          version_number?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "radiology_report_versions_report_id_fkey"
+            columns: ["report_id"]
+            isOneToOne: false
+            referencedRelation: "radiology_reports"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      radiology_reports: {
+        Row: {
+          ai_model: string | null
+          approved_at: string | null
+          body_part: string
+          clinical_indication: string
+          comparison: string
+          consent_confirmed_at: string | null
+          created_at: string
+          detail_level: string
+          examination_type: string
+          generation_error: string
+          id: string
+          language: string
+          modality: string
+          patient_age: number | null
+          patient_id: string | null
+          patient_sex: string
+          report_data: NonNullable<Json>
+          status: string
+          template_id: string
+          updated_at: string
+          user_id: string
+          view_sequence: string
+        }
+        ComputedFields: never
+        Insert: {
+          ai_model?: string | null
+          approved_at?: string | null
+          body_part: string
+          clinical_indication?: string
+          comparison?: string
+          consent_confirmed_at?: string | null
+          created_at?: string
+          detail_level?: string
+          examination_type: string
+          generation_error?: string
+          id?: string
+          language?: string
+          modality: string
+          patient_age?: number | null
+          patient_id?: string | null
+          patient_sex?: string
+          report_data?: NonNullable<Json>
+          status?: string
+          template_id: string
+          updated_at?: string
+          user_id: string
+          view_sequence?: string
+        }
+        Update: {
+          ai_model?: string | null
+          approved_at?: string | null
+          body_part?: string
+          clinical_indication?: string
+          comparison?: string
+          consent_confirmed_at?: string | null
+          created_at?: string
+          detail_level?: string
+          examination_type?: string
+          generation_error?: string
+          id?: string
+          language?: string
+          modality?: string
+          patient_age?: number | null
+          patient_id?: string | null
+          patient_sex?: string
+          report_data?: NonNullable<Json>
+          status?: string
+          template_id?: string
+          updated_at?: string
+          user_id?: string
+          view_sequence?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "radiology_reports_patient_id_fkey"
+            columns: ["patient_id"]
+            isOneToOne: false
+            referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       subscriptions: {
         Row: {
           created_at: string

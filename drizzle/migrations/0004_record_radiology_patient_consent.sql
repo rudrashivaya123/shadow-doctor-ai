@@ -1,0 +1,1 @@
+ALTER TABLE public.radiology_reports ADD COLUMN consent_confirmed_at timestamptz;
