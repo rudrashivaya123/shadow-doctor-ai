@@ -52,6 +52,10 @@
     --sidebar-ring: 168 76% 42%;
 
     --font-sans: 'IBM Plex Sans', system-ui, sans-serif;
+    --paper: 0 0% 100%;
+    --paper-foreground: 222 47% 11%;
+    --paper-muted: 215 16% 40%;
+    --paper-border: 214 20% 82%;
   }
 }
 
@@ -81,4 +85,39 @@
   .glass-card {
     @apply bg-card/80 backdrop-blur-sm border border-border/60 rounded-lg;
   }
+}
+
+.radiology-print-sheet {
+  position: fixed;
+  left: -10000px;
+  top: 0;
+  width: 794px;
+  min-height: 1123px;
+  padding: 48px;
+  background: hsl(var(--paper));
+  color: hsl(var(--paper-foreground));
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 1.5;
+  z-index: -1;
+}
+.radiology-print-sheet header { border-bottom: 2px solid hsl(var(--paper-foreground)); padding-bottom: 16px; margin-bottom: 20px; }
+.radiology-print-sheet h1 { font-size: 24px; font-weight: 700; margin: 4px 0 12px; }
+.radiology-print-sheet h2 { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 6px; }
+.radiology-print-sheet h3 { font-size: 12px; font-weight: 700; margin: 8px 0 3px; }
+.radiology-print-sheet section { margin-bottom: 16px; break-inside: avoid; }
+.radiology-print-sheet p { white-space: pre-wrap; margin: 3px 0; }
+.radiology-print-sheet ol { padding-left: 20px; list-style: decimal; }
+.radiology-print-sheet footer { border-top: 1px solid hsl(var(--paper-border)); padding-top: 12px; color: hsl(var(--paper-muted)); font-size: 10px; }
+.radiology-print-sheet .print-brand { color: hsl(var(--primary)); font-weight: 700; }
+.radiology-print-sheet .print-disclaimer { border: 1px solid hsl(var(--warning)); padding: 8px; font-weight: 600; }
+.radiology-print-sheet .print-patient-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 20px; }
+.radiology-print-sheet .print-finding { border-left: 2px solid hsl(var(--paper-border)); padding-left: 10px; margin-bottom: 10px; }
+.radiology-print-sheet .print-critical { border: 1px solid hsl(var(--destructive)); padding: 10px; }
+
+@media print {
+  body * { visibility: hidden !important; }
+  .radiology-print-sheet, .radiology-print-sheet * { visibility: visible !important; }
+  .radiology-print-sheet { position: absolute; left: 0; top: 0; width: 100%; min-height: 0; padding: 0; z-index: 9999; }
+  @page { size: A4; margin: 14mm; }
 }

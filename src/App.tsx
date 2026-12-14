@@ -19,6 +19,7 @@ const Dashboard = lazy(() => import("./pages/Dashboard"));
 const NewConsultation = lazy(() => import("./pages/NewConsultation"));
 const EviSmartPage = lazy(() => import("./pages/EviSmartPage"));
 const CopilotPage = lazy(() => import("./pages/CopilotPage"));
+const RadiologyReportsPage = lazy(() => import("./pages/RadiologyReportsPage"));
 const Patients = lazy(() => import("./pages/Patients"));
 const PatientProfile = lazy(() => import("./pages/PatientProfile"));
 const ConsultationDetail = lazy(() => import("./pages/ConsultationDetail"));
@@ -70,6 +71,7 @@ const ProtectedApp = () => {
         <Route path="/consultation" element={<NewConsultation language={language} />} />
         <Route path="/evismart" element={<EviSmartPage language={language} />} />
         <Route path="/copilot" element={<CopilotPage language={language} />} />
+        <Route path="/radiology-reports" element={<RadiologyReportsPage language={language} />} />
         <Route path="/consultation/:id" element={<ConsultationDetail />} />
         <Route path="/patients" element={<Patients />} />
         <Route path="/patients/:id" element={<PatientProfile />} />

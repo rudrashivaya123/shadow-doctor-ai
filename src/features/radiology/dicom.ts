@@ -22,11 +22,17 @@ export interface DicomConversionResult {
   note: string;
 }
 
-export async function convertDicomFirstFrame(file: File): Promise<DicomConversionResult> {
-  const buffer = await file.arrayBuffer();
+export interface DecodedDicomFrame {
+  pixels: Uint8ClampedArray;
+  columns: number;
+  rows: number;
+  frames: number;
+}
+
+export function decodeDicomFirstFrame(bytes: Uint8Array): DecodedDicomFrame {
   let dataset: ReturnType<typeof parseDicom>;
   try {
-    dataset = parseDicom(new Uint8Array(buffer));
+    dataset = parseDicom(bytes);
   } catch {
     throw new Error("This DICOM file could not be parsed. Export a standard DICOM Part 10 image and try again.");
   }
@@ -110,7 +116,11 @@ export async function convertDicomFirstFrame(file: File): Promise<DicomConversio
     pixels[offset + 2] = blue;
     pixels[offset + 3] = 255;
   }
+  return { pixels, columns, rows, frames };
+}
 
+export async function convertDicomFirstFrame(file: File): Promise<DicomConversionResult> {
+  const { pixels, columns, rows, frames } = decodeDicomFirstFrame(new Uint8Array(await file.arrayBuffer()));
   const canvas = document.createElement("canvas");
   canvas.width = columns;
   canvas.height = rows;

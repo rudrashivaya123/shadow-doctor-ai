@@ -1,4 +1,4 @@
-import { LayoutDashboard, Stethoscope, Users, History, CreditCard, Zap, Brain, BookOpenCheck } from "lucide-react";
+import { LayoutDashboard, Stethoscope, Users, History, CreditCard, Zap, Brain, BookOpenCheck, ScanLine } from "lucide-react";
 import { useEffect, useState } from "react";
 import { NavLink } from "@/components/NavLink";
 import { useAuth } from "@/hooks/useAuth";
@@ -20,6 +20,7 @@ const items = [
   { title: "New Consultation", url: "/dashboard/consultation", icon: Stethoscope },
   { title: "EviSmart", url: "/dashboard/evismart", icon: Zap },
   { title: "OPD Copilot", url: "/dashboard/copilot", icon: Brain },
+  { title: "Radiology Reports", url: "/dashboard/radiology-reports", icon: ScanLine },
   { title: "Patients", url: "/dashboard/patients", icon: Users },
   { title: "History", url: "/dashboard/history", icon: History },
   { title: "Subscription", url: "/dashboard/subscription", icon: CreditCard },
