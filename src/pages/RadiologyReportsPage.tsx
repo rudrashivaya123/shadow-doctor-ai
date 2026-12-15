@@ -18,6 +18,7 @@ import { Textarea } from "@/components/ui/textarea";
 import {
   approveRadiologyReport,
   createRadiologyReport,
+  deleteRadiologyReport,
   generateRadiologyReport,
   getRadiologyReport,
   listRadiologyReports,
@@ -124,7 +125,10 @@ export default function RadiologyReportsPage({ language }: Props) {
     setSelectedPatient(patient);
     if (patient) {
       if (!age && patient.age !== null && patient.age !== undefined) setAge(String(patient.age));
-      if (!sex && patient.gender) setSex(patient.gender);
+      if (!sex && patient.gender) {
+        const normalisedGender = patient.gender.charAt(0).toUpperCase() + patient.gender.slice(1).toLowerCase();
+        if (["Female", "Male", "Other"].includes(normalisedGender)) setSex(normalisedGender);
+      }
     }
   };
 
@@ -270,6 +274,18 @@ export default function RadiologyReportsPage({ language }: Props) {
     finally { setBusy(null); }
   };
 
+  const deleteCurrent = async () => {
+    if (!currentReport) return;
+    setBusy("save");
+    try {
+      await deleteRadiologyReport(currentReport.id);
+      resetStudy();
+      await refreshHistory();
+      toast({ title: "Report deleted", description: "The report and its private images were removed." });
+    } catch (error) { toast({ title: "Delete failed", description: error instanceof Error ? error.message : "Please try again", variant: "destructive" }); }
+    finally { setBusy(null); }
+  };
+
   const approve = async () => {
     if (!currentReport) return;
     setBusy("approve");
@@ -317,8 +333,8 @@ export default function RadiologyReportsPage({ language }: Props) {
                 <div className="space-y-2"><Label>Report detail</Label><Select value={detailLevel} onValueChange={(value) => setDetailLevel(value as RadiologyDetailLevel)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="concise">Concise</SelectItem><SelectItem value="detailed">Detailed</SelectItem></SelectContent></Select></div>
                 <div className="space-y-2"><Label>Report language</Label><Select value={reportLanguage} onValueChange={(value) => setReportLanguage(value as RadiologyLanguage)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="en">English</SelectItem><SelectItem value="hi">Hindi</SelectItem></SelectContent></Select></div>
               </div>
-              <div className="space-y-2"><Label>Clinical indication (if provided)</Label><Textarea value={indication} onChange={(event) => setIndication(event.target.value)} maxLength={2000} placeholder="Reason for examination" /></div>
-              <div className="space-y-2"><Label>Comparison with previous study (if provided)</Label><Textarea value={comparison} onChange={(event) => setComparison(event.target.value)} maxLength={2000} placeholder="Prior study date and relevant comparison details" /></div>
+              <div className="space-y-2"><Label htmlFor="radiology-indication">Clinical indication (if provided)</Label><Textarea id="radiology-indication" value={indication} onChange={(event) => setIndication(event.target.value)} maxLength={2000} placeholder="Reason for examination" /></div>
+              <div className="space-y-2"><Label htmlFor="radiology-comparison">Comparison with previous study (if provided)</Label><Textarea id="radiology-comparison" value={comparison} onChange={(event) => setComparison(event.target.value)} maxLength={2000} placeholder="Prior study date and relevant comparison details" /></div>
             </CardContent>
           </Card>
 
@@ -355,7 +371,7 @@ export default function RadiologyReportsPage({ language }: Props) {
             {currentReport.generation_error && <Alert variant="destructive"><AlertTriangle className="h-4 w-4" /><AlertTitle>Generation needs attention</AlertTitle><AlertDescription>{currentReport.generation_error}</AlertDescription></Alert>}
           </div>
           <div className="xl:col-span-8">
-            {opening ? <div className="flex justify-center p-12"><Loader2 className="h-7 w-7 animate-spin text-primary" /></div> : <RadiologyReportEditor report={currentReport} data={reportData} patientName={currentReport.patient_name} versions={versions} busy={busy} onChange={setReportData} onSave={save} onRegenerate={generate} onApprove={approve} onVersion={(version) => { setReportData(safeRadiologyReportData(version.report_data, currentReport.template_id)); toast({ title: `Viewing version ${version.version_number}`, description: "Save to restore this content as a new doctor version." }); }} />}
+            {opening ? <div className="flex justify-center p-12"><Loader2 className="h-7 w-7 animate-spin text-primary" /></div> : <RadiologyReportEditor report={currentReport} data={reportData} patientName={currentReport.patient_name} versions={versions} busy={busy} onChange={setReportData} onSave={save} onRegenerate={generate} onApprove={approve} onDelete={deleteCurrent} onVersion={(version) => { setReportData(safeRadiologyReportData(version.report_data, currentReport.template_id)); toast({ title: `Viewing version ${version.version_number}`, description: "Save to restore this content as a new doctor version." }); }} />}
           </div>
         </div>
       )}

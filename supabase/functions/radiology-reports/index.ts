@@ -183,7 +183,6 @@ async function generateWithAi(report: ReportRow, images: { blob: Blob; mime: str
     if (event.type === "response.output_text.delta") output += event.delta;
     if (event.type === "response.refusal.delta") refusal += event.delta;
     if (event.type === "response.incomplete") incomplete = event.response.incomplete_details?.reason ?? "incomplete";
-    if (event.type === "response.failed") incomplete = "failed";
   }
   if (refusal) throw new Error(`The AI could not produce this report: ${refusal}`);
   if (incomplete || !output) throw new Error("The AI returned an incomplete report. No report was saved.");
@@ -243,10 +242,23 @@ Deno.serve(async (req) => {
       return response({ report });
     }
 
+    if (!("report_id" in body)) return response({ error: "A report ID is required." }, 400);
     activeReport = await ownedReport(admin, body.report_id, user.id);
     if (!activeReport) return response({ error: "Report not found." }, 404);
 
     if (body.action === "get") return response(await reportBundle(admin, activeReport));
+
+    if (body.action === "delete") {
+      const { data: images } = await admin.from("radiology_report_images").select("storage_path, rendered_storage_path").eq("report_id", activeReport.id);
+      const paths = (images ?? []).flatMap((image) => [image.storage_path, image.rendered_storage_path].filter((path): path is string => Boolean(path)));
+      if (paths.length) {
+        const { error } = await admin.storage.from(BUCKET).remove(paths);
+        if (error) throw new Error("Could not remove the private study images.");
+      }
+      const { error } = await admin.from("radiology_reports").delete().eq("id", activeReport.id).eq("user_id", user.id);
+      if (error) throw new Error("Could not delete the radiology report.");
+      return response({ deleted: true });
+    }
 
     if (body.action === "prepare_uploads") {
       const { count } = await admin.from("radiology_report_images").select("id", { count: "exact", head: true }).eq("report_id", activeReport.id);

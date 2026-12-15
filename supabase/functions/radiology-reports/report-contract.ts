@@ -20,16 +20,16 @@ export const TEMPLATE_SECTIONS: Record<string, string[]> = {
   other: ["Image quality and coverage", "Visualised anatomical structures", "Observed abnormalities", "Limitations"],
 };
 
-const safeText = (max: number) => z.string().trim().max(max).refine((value) => !/<script\b|javascript:/i.test(value), "Contains disallowed content");
-const reportText = (max = 5000) => safeText(max);
+const safeText = (max: number, min = 0) => z.string().trim().min(min).max(max).refine((value) => !/<script\b|javascript:/i.test(value), "Contains disallowed content");
+const reportText = (max = 5000, min = 0) => safeText(max, min);
 
 export const reportDataSchema = z.object({
-  examination_name: reportText(300).min(1),
+  examination_name: reportText(300, 1),
   clinical_indication: reportText(2000),
-  technique: reportText(3000).min(1),
+  technique: reportText(3000, 1),
   comparison: reportText(2000),
   findings: z.array(z.object({
-    section: reportText(200).min(1),
+    section: reportText(200, 1),
     observations: reportText(4000),
     interpretation: reportText(3000),
   }).strict()).min(1).max(20),
@@ -47,8 +47,8 @@ const createSchema = z.object({
   consent: z.literal(true),
   template_id: z.enum(TEMPLATE_IDS),
   modality: z.enum(["X-ray", "CT", "MRI", "Other"]),
-  body_part: safeText(150).min(1),
-  examination_type: safeText(300).min(1),
+  body_part: safeText(150, 1),
+  examination_type: safeText(300, 1),
   view_sequence: safeText(300),
   patient_age: z.number().int().min(0).max(120).nullable(),
   patient_sex: z.enum(["", "Female", "Male", "Other"]),
@@ -62,7 +62,7 @@ const uploadSchema = z.object({
   action: z.literal("prepare_uploads"),
   report_id: z.string().uuid(),
   images: z.array(z.object({
-    original_name: safeText(255).min(1).refine((name) => !/[\\/\0]/.test(name), "Invalid file name"),
+    original_name: safeText(255, 1).refine((name) => !/[\\/\0]/.test(name), "Invalid file name"),
     mime_type: z.enum(["image/jpeg", "image/png", "image/webp", "application/dicom"]),
     size_bytes: z.number().int().positive().max(20 * 1024 * 1024),
     rendered_size: z.number().int().positive().max(20 * 1024 * 1024).nullable().optional(),
@@ -89,6 +89,7 @@ export const radiologyActionSchema = z.discriminatedUnion("action", [
   uploadSchema,
   z.object({ action: z.literal("list") }).strict(),
   z.object({ action: z.literal("get"), report_id: z.string().uuid() }).strict(),
+  z.object({ action: z.literal("delete"), report_id: z.string().uuid() }).strict(),
   z.object({ action: z.literal("generate"), report_id: z.string().uuid() }).strict(),
   saveSchema,
   approveSchema,

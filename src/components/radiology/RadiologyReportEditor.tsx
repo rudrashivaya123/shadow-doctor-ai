@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, CheckCircle2, Clipboard, Download, FileCheck2, Loader2, Printer, RefreshCw, Save } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clipboard, Download, FileCheck2, Loader2, Printer, RefreshCw, Save, Trash2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -25,10 +25,11 @@ interface Props {
   onSave: () => void;
   onRegenerate: () => void;
   onApprove: () => void;
+  onDelete: () => void;
   onVersion: (version: RadiologyReportVersion) => void;
 }
 
-export function RadiologyReportEditor({ report, data, patientName, versions, busy, onChange, onSave, onRegenerate, onApprove, onVersion }: Props) {
+export function RadiologyReportEditor({ report, data, patientName, versions, busy, onChange, onSave, onRegenerate, onApprove, onDelete, onVersion }: Props) {
   const { toast } = useToast();
   const printRef = useRef<HTMLDivElement>(null);
   const [attested, setAttested] = useState(false);
@@ -85,6 +86,7 @@ export function RadiologyReportEditor({ report, data, patientName, versions, bus
             <Button variant="outline" size="sm" onClick={() => window.print()}><Printer className="h-4 w-4 mr-2" />Print</Button>
             <Button variant="outline" size="sm" onClick={onSave} disabled={busy !== null}>{busy === "save" ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Save className="h-4 w-4 mr-2" />}Save</Button>
             <Button variant="outline" size="sm" onClick={onRegenerate} disabled={busy !== null}>{busy === "generate" ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <RefreshCw className="h-4 w-4 mr-2" />}Regenerate</Button>
+            <Button variant="outline" size="sm" onClick={() => { if (window.confirm("Delete this report and its private images? This cannot be undone.")) onDelete(); }} disabled={busy !== null}><Trash2 className="h-4 w-4 mr-2" />Delete</Button>
           </div>
         </CardHeader>
         <CardContent className="space-y-5">
@@ -105,7 +107,7 @@ export function RadiologyReportEditor({ report, data, patientName, versions, bus
               </div>
             ))}
           </div>
-          <div className="space-y-2"><Label>Impression (one point per line)</Label><Textarea className="min-h-28" value={data.impression.join("\n")} onChange={(event) => update("impression", event.target.value.split("\n"))} /></div>
+          <div className="space-y-2"><Label htmlFor="radiology-impression">Impression (one point per line)</Label><Textarea id="radiology-impression" className="min-h-28" value={data.impression.join("\n")} onChange={(event) => update("impression", event.target.value.split("\n"))} /></div>
           <div className="space-y-2"><Label>Recommendations (one point per line)</Label><Textarea value={data.recommendations.join("\n")} onChange={(event) => update("recommendations", event.target.value.split("\n"))} /></div>
           <div className="grid gap-4 md:grid-cols-2">
             <div className="space-y-2"><Label>Limitations (one per line)</Label><Textarea value={data.limitations.join("\n")} onChange={(event) => update("limitations", event.target.value.split("\n"))} /></div>

@@ -4,9 +4,6 @@
 
 - Phase 1: Read-only architecture audit and additive implementation plan.
 - Phase 2: Protected Medical Knowledge Centre foundation, source/document review queue, private PDF uploads, and role-based administrator access.
-
-## In progress
-
 - Phase 6 (owner-requested expansion): Separate AI Radiology Report Generator for X-ray, CT and MRI, with editable structured reports, private JPG/PNG/WebP and DICOM uploads, first-frame DICOM conversion, authenticated history, doctor approval, PDF/print export, and explicit radiologist-review safeguards.
 
 ## Planned, not started
@@ -14,7 +11,6 @@
 - Phase 3: PDF extraction, chunking, deduplicated background processing, and embeddings after confirming the supported embedding model and vector dimensions.
 - Phase 4: Authenticated clinical RAG with approved, current, source-verified citations.
 - Phase 5: Clinician-reviewed response feedback and evaluation cases; feedback is not training data by default.
-- Phase 6: Separate, assistive chest X-ray workflow with radiologist review and clearly stated limitations.
 - Phase 7: Extend operations dashboard with processing, review, feedback, and evaluation metrics.
 
 Proceed one phase at a time after the owner reviews the previous phase; preserve existing consultation and billing flows.

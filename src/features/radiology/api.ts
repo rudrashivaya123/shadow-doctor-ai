@@ -41,6 +41,10 @@ export function generateRadiologyReport(reportId: string) {
   return invoke<RadiologyReportBundle>({ action: "generate", report_id: reportId });
 }
 
+export function deleteRadiologyReport(reportId: string) {
+  return invoke<{ deleted: true }>({ action: "delete", report_id: reportId });
+}
+
 export function saveRadiologyReport(reportId: string, reportData: RadiologyReportData) {
   return invoke<RadiologyReportBundle>({ action: "save", report_id: reportId, report_data: reportData });
 }
