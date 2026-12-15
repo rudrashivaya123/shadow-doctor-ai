@@ -23,7 +23,7 @@ export interface DicomConversionResult {
 }
 
 export interface DecodedDicomFrame {
-  pixels: Uint8ClampedArray;
+  pixels: Uint8ClampedArray<ArrayBuffer>;
   columns: number;
   rows: number;
   frames: number;
@@ -90,7 +90,7 @@ export function decodeDicomFirstFrame(bytes: Uint8Array): DecodedDicomFrame {
     }
   }
 
-  const pixels = new Uint8ClampedArray(rows * columns * 4);
+  const pixels = new Uint8ClampedArray(new ArrayBuffer(rows * columns * 4));
   const invert = photometric === "MONOCHROME1";
   const center = Number.isFinite(declaredCenter) ? declaredCenter : (min + max) / 2;
   const width = Number.isFinite(declaredWidth) ? declaredWidth : Math.max(1, max - min);

@@ -20,7 +20,7 @@ function unsignedShort(value: number) {
   return [value & 255, value >> 8];
 }
 
-function sampleDicom(): Uint8Array {
+function sampleDicom(): Uint8Array<ArrayBuffer> {
   const bytes = new Array(128).fill(0);
   bytes.push(...ascii("DICM"));
   const syntax = ascii("1.2.840.10008.1.2.1\0");
@@ -35,7 +35,10 @@ function sampleDicom(): Uint8Array {
   dicomElement(bytes, 0x0028, 0x1050, "DS", ascii("128 "));
   dicomElement(bytes, 0x0028, 0x1051, "DS", ascii("256 "));
   dicomElement(bytes, 0x7fe0, 0x0010, "OB", [0, 64, 128, 255]);
-  return new Uint8Array(bytes);
+  const buffer = new ArrayBuffer(bytes.length);
+  const result = new Uint8Array(buffer);
+  result.set(bytes);
+  return result;
 }
 
 describe("DICOM first-frame conversion", () => {
