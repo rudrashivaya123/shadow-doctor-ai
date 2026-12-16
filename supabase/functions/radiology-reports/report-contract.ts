@@ -66,6 +66,7 @@ const uploadSchema = z.object({
     mime_type: z.enum(["image/jpeg", "image/png", "image/webp", "application/dicom"]),
     size_bytes: z.number().int().positive().max(20 * 1024 * 1024),
     rendered_size: z.number().int().positive().max(20 * 1024 * 1024).nullable().optional(),
+    analysis_note: safeText(2000),
   }).strict().refine((image) => image.mime_type !== "application/dicom" || Boolean(image.rendered_size), {
     message: "A rendered PNG is required for DICOM images",
   })).min(1).max(5),

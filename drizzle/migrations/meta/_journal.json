@@ -43,6 +43,13 @@
       "when": 1797336897265,
       "tag": "0005_enforce_radiology_parent_ownership",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797398146457,
+      "tag": "0006_add_radiology_image_analysis_notes",
+      "breakpoints": true
     }
   ]
 }

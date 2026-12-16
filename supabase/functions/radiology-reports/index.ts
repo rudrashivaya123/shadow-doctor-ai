@@ -78,7 +78,7 @@ async function createVersion(admin: AdminClient, report: ReportRow, data: unknow
 
 async function reportBundle(admin: AdminClient, report: ReportRow) {
   const [{ data: images, error: imagesError }, { data: versions, error: versionsError }] = await Promise.all([
-    admin.from("radiology_report_images").select("id, report_id, original_name, mime_type, storage_path, rendered_storage_path, size_bytes, upload_status, sort_order").eq("report_id", report.id).order("sort_order"),
+    admin.from("radiology_report_images").select("id, report_id, original_name, mime_type, storage_path, rendered_storage_path, size_bytes, analysis_note, upload_status, sort_order").eq("report_id", report.id).order("sort_order"),
     admin.from("radiology_report_versions").select("id, report_id, version_number, source, report_data, created_at").eq("report_id", report.id).order("version_number", { ascending: false }),
   ]);
   if (imagesError || versionsError) throw new Error("Could not load report history.");
@@ -142,7 +142,7 @@ async function verifiedImages(admin: AdminClient, report: ReportRow) {
     verified.push({
       blob,
       mime: image.rendered_storage_path ? "image/png" : image.mime_type,
-      note: image.rendered_storage_path ? `${image.original_name}: DICOM first frame only` : image.original_name,
+      note: image.analysis_note || (image.rendered_storage_path ? `${image.original_name}: DICOM first frame only` : image.original_name),
     });
   }
   return verified;
@@ -286,6 +286,7 @@ Deno.serve(async (req) => {
           storage_path: storagePath,
           rendered_storage_path: renderedPath,
           size_bytes: image.size_bytes,
+          analysis_note: image.analysis_note,
           upload_status: "pending",
           sort_order: index,
         }).select("id").single();
@@ -330,7 +331,7 @@ Deno.serve(async (req) => {
       const images = await verifiedImages(admin, activeReport);
       const reportData = await generateWithAi(activeReport, images);
       const dicomNotes = images.filter((image) => image.note.includes("DICOM")).map((image) => image.note);
-      if (dicomNotes.length) reportData.limitations = [...new Set([...reportData.limitations, ...dicomNotes])];
+      if (dicomNotes.length) reportData.limitations = [...new Set([...reportData.limitations, ...dicomNotes])].slice(0, 15);
       const { data: updated, error } = await admin.from("radiology_reports").update({
         report_data: reportData,
         status: "generated",

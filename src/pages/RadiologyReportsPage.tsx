@@ -27,6 +27,7 @@ import {
   uploadRadiologyFile,
 } from "@/features/radiology/api";
 import { convertDicomFirstFrame } from "@/features/radiology/dicom";
+import { extractDicomZip, isDicomZip } from "@/features/radiology/archive";
 import {
   emptyRadiologyReport,
   MAX_RADIOLOGY_IMAGES,
@@ -134,37 +135,57 @@ export default function RadiologyReportsPage({ language }: Props) {
 
   const addFiles = async (files: File[]) => {
     if (!files.length) return;
-    const remaining = MAX_RADIOLOGY_IMAGES - pendingFiles.length;
-    if (remaining <= 0) {
-      toast({ title: `Maximum ${MAX_RADIOLOGY_IMAGES} images`, variant: "destructive" });
-      return;
-    }
-    if (files.length > remaining) toast({ title: `Only the first ${remaining} image(s) were added` });
     setProcessingFiles(true);
-    for (const file of files.slice(0, remaining)) {
-      try {
-        const validationError = await validateRadiologyFile(file);
-        if (validationError) throw new Error(validationError);
-        let renderedBlob: Blob | null = null;
-        let conversionNote = "";
-        if (radiologyFileKind(file) === "dicom") {
-          const converted = await convertDicomFirstFrame(file);
-          renderedBlob = converted.blob;
-          conversionNote = converted.note;
+    const candidates: { file: File; analysisNote: string }[] = [];
+    try {
+      for (const file of files) {
+        const remaining = MAX_RADIOLOGY_IMAGES - pendingFiles.length - candidates.length;
+        if (remaining <= 0) {
+          toast({ title: `Maximum ${MAX_RADIOLOGY_IMAGES} analysed images`, variant: "destructive" });
+          break;
         }
-        const previewUrl = URL.createObjectURL(renderedBlob ?? file);
-        setPendingFiles((current) => [...current, {
-          localId: crypto.randomUUID(),
-          file: file.type === "application/dicom" || file.name.toLowerCase().endsWith(".dcm") ? new File([file], file.name, { type: "application/dicom" }) : file,
-          renderedBlob,
-          previewUrl,
-          conversionNote,
-        }]);
-      } catch (error) {
-        toast({ title: `Could not add ${file.name}`, description: error instanceof Error ? error.message : "Unsupported image", variant: "destructive" });
+        try {
+          if (isDicomZip(file)) {
+            const extracted = await extractDicomZip(file, remaining);
+            candidates.push(...extracted.files);
+            if (extracted.omittedCount > 0) {
+              toast({ title: `${extracted.omittedCount} DICOM files were not selected`, description: extracted.selectionNote });
+            }
+          } else {
+            candidates.push({ file, analysisNote: "" });
+          }
+        } catch (error) {
+          toast({ title: `Could not add ${file.name}`, description: error instanceof Error ? error.message : "Unsupported ZIP archive", variant: "destructive" });
+        }
       }
+
+      for (const candidate of candidates) {
+        const { file, analysisNote } = candidate;
+        try {
+          const validationError = await validateRadiologyFile(file);
+          if (validationError) throw new Error(validationError);
+          let renderedBlob: Blob | null = null;
+          let conversionNote = analysisNote;
+          if (radiologyFileKind(file) === "dicom") {
+            const converted = await convertDicomFirstFrame(file);
+            renderedBlob = converted.blob;
+            conversionNote = [analysisNote, converted.note].filter(Boolean).join(" ");
+          }
+          const previewUrl = URL.createObjectURL(renderedBlob ?? file);
+          setPendingFiles((current) => [...current, {
+            localId: crypto.randomUUID(),
+            file: file.type === "application/dicom" || file.name.toLowerCase().endsWith(".dcm") ? new File([file], file.name, { type: "application/dicom" }) : file,
+            renderedBlob,
+            previewUrl,
+            conversionNote,
+          }]);
+        } catch (error) {
+          toast({ title: `Could not add ${file.name}`, description: error instanceof Error ? error.message : "Unsupported image", variant: "destructive" });
+        }
+      }
+    } finally {
+      setProcessingFiles(false);
     }
-    setProcessingFiles(false);
   };
 
   const resetStudy = () => {
@@ -230,6 +251,7 @@ export default function RadiologyReportsPage({ language }: Props) {
         mime_type: item.file.type,
         size_bytes: item.file.size,
         rendered_size: item.renderedBlob?.size ?? null,
+        analysis_note: item.conversionNote,
       })));
       for (let index = 0; index < uploads.length; index += 1) {
         const upload = uploads[index];
@@ -339,14 +361,14 @@ export default function RadiologyReportsPage({ language }: Props) {
           </Card>
 
           <Card className="glass-card">
-            <CardHeader><CardTitle>Medical images</CardTitle><CardDescription>Upload up to five JPG, PNG, WebP or DICOM files, each no larger than 20 MB.</CardDescription></CardHeader>
+            <CardHeader><CardTitle>Medical images</CardTitle><CardDescription>Upload up to five JPG, PNG, WebP or DICOM files, or DICOM ZIP archives up to 100 MB.</CardDescription></CardHeader>
             <CardContent className="space-y-4">
               <button type="button" onClick={() => fileInput.current?.click()} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); void addFiles(Array.from(event.dataTransfer.files)); }} className="w-full rounded-xl border-2 border-dashed border-primary/40 bg-primary/5 p-8 text-center hover:bg-primary/10 transition-colors">
                 {processingFiles ? <Loader2 className="h-8 w-8 mx-auto text-primary animate-spin" /> : <UploadCloud className="h-8 w-8 mx-auto text-primary" />}
-                <span className="block font-medium mt-3">Drop images here or choose files</span>
-                <span className="block text-xs text-muted-foreground mt-1">DICOM: uncompressed Part 10, first frame converted for analysis</span>
+                <span className="block font-medium mt-3">Drop images or a DICOM ZIP here</span>
+                <span className="block text-xs text-muted-foreground mt-1">Uncompressed DICOM Part 10 · First frame per file · Five evenly spaced files from larger ZIP studies</span>
               </button>
-              <input ref={fileInput} type="file" multiple accept=".dcm,application/dicom,image/jpeg,image/png,image/webp" className="hidden" onChange={(event) => { void addFiles(Array.from(event.target.files ?? [])); event.target.value = ""; }} />
+              <input ref={fileInput} type="file" multiple accept=".dcm,.zip,application/dicom,application/zip,application/x-zip-compressed,image/jpeg,image/png,image/webp" className="hidden" onChange={(event) => { void addFiles(Array.from(event.target.files ?? [])); event.target.value = ""; }} />
               {pendingFiles.length > 0 && <div className="grid grid-cols-2 md:grid-cols-3 gap-3">{pendingFiles.map((item) => (
                 <div key={item.localId} className="relative rounded-lg border border-border/60 overflow-hidden bg-muted/20">
                   <img src={item.previewUrl} alt={item.file.name} className="h-32 w-full object-contain" />
@@ -354,7 +376,7 @@ export default function RadiologyReportsPage({ language }: Props) {
                   <div className="p-2"><p className="text-xs truncate">{item.file.name}</p>{item.conversionNote && <p className="text-[10px] text-warning mt-1">{item.conversionNote}</p>}</div>
                 </div>
               ))}</div>}
-              <Alert><AlertTriangle className="h-4 w-4" /><AlertDescription>Selected screenshots do not represent a complete CT or MRI study. Review original diagnostic-quality images before clinical use.</AlertDescription></Alert>
+              <Alert><AlertTriangle className="h-4 w-4" /><AlertDescription>Selected images do not represent a complete CT or MRI study. Larger ZIP studies are limited to five evenly spaced files. Review the complete original diagnostic-quality study before clinical use.</AlertDescription></Alert>
               <Button className="w-full" size="lg" onClick={generate} disabled={creating || processingFiles}>{creating ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <ImagePlus className="h-4 w-4 mr-2" />}{creating ? "Uploading and analysing actual images…" : "Generate preliminary report"}</Button>
             </CardContent>
           </Card>

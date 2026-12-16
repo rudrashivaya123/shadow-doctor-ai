@@ -57,6 +57,7 @@ export interface RadiologyReportImage {
   storage_path: string;
   rendered_storage_path: string | null;
   size_bytes: number;
+  analysis_note: string;
   upload_status: "pending" | "ready" | "failed";
   sort_order: number;
   preview_url?: string;

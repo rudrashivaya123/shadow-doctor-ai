@@ -411,6 +411,7 @@ export type Database = {
       }
       radiology_report_images: {
         Row: {
+          analysis_note: string
           created_at: string
           id: string
           mime_type: string
@@ -425,6 +426,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          analysis_note?: string
           created_at?: string
           id?: string
           mime_type: string
@@ -438,6 +440,7 @@ export type Database = {
           user_id: string
         }
         Update: {
+          analysis_note?: string
           created_at?: string
           id?: string
           mime_type?: string

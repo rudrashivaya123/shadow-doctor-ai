@@ -6,6 +6,10 @@
 - Phase 2: Protected Medical Knowledge Centre foundation, source/document review queue, private PDF uploads, and role-based administrator access.
 - Phase 6 (owner-requested expansion): Separate AI Radiology Report Generator for X-ray, CT and MRI, with editable structured reports, private JPG/PNG/WebP and DICOM uploads, first-frame DICOM conversion, authenticated history, doctor approval, PDF/print export, and explicit radiologist-review safeguards.
 
+## In progress
+
+- Add DICOM ZIP study extraction, representative slice selection, and persistent analysis limitations to the AI Radiology Report Generator.
+
 ## Planned, not started
 
 - Phase 3: PDF extraction, chunking, deduplicated background processing, and embeddings after confirming the supported embedding model and vector dimensions.
