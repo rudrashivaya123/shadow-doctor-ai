@@ -69,7 +69,9 @@ const uploadSchema = z.object({
     analysis_note: safeText(2000),
   }).strict().refine((image) => image.mime_type !== "application/dicom" || Boolean(image.rendered_size), {
     message: "A rendered PNG is required for DICOM images",
-  })).min(1).max(5),
+  })).min(1).max(2000)
+    .refine((images) => images.reduce((sum, image) => sum + image.size_bytes, 0) <= 200 * 1024 * 1024, "Original study images exceed the 200 MB limit")
+    .refine((images) => images.reduce((sum, image) => sum + (image.rendered_size ?? 0), 0) <= 200 * 1024 * 1024, "Rendered study images exceed the 200 MB limit"),
 }).strict();
 
 const saveSchema = z.object({
@@ -91,7 +93,7 @@ export const radiologyActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("list") }).strict(),
   z.object({ action: z.literal("get"), report_id: z.string().uuid() }).strict(),
   z.object({ action: z.literal("delete"), report_id: z.string().uuid() }).strict(),
-  z.object({ action: z.literal("generate"), report_id: z.string().uuid() }).strict(),
+  z.object({ action: z.literal("generate"), report_id: z.string().uuid(), resume: z.boolean().optional() }).strict(),
   saveSchema,
   approveSchema,
 ]);
@@ -148,6 +150,18 @@ Evidence and uncertainty rules:
 - specialist_review_required must always be true.
 - Return only the requested structured JSON.`;
 
+export const RADIOLOGY_FINAL_SYSTEM_PROMPT = `You are synthesising a preliminary radiology report from structured AI observations of every uploaded image in a complete study. Each image was already analysed in an image-capable batch; this synthesis step must combine that evidence rather than inventing new observations.
+
+- Preserve the separation between image observations and clinical interpretation.
+- Combine duplicate observations across batches and retain relevant differences between levels, sequences or views.
+- Never add a finding, measurement, sequence, comparison or normal conclusion that is absent from the batch evidence.
+- If batches disagree or coverage is uncertain, state the uncertainty explicitly.
+- Never claim a finding is absent when the batch evidence says it was not assessable.
+- Include image-quality and first-frame DICOM limitations, and state when diagnostic-quality specialist review is required.
+- Potential critical findings require urgent human review. AI never signs or finalises the report.
+- specialist_review_required must always be true.
+- Return only the requested structured JSON.`;
+
 export function buildRadiologyPrompt(report: Record<string, unknown>): string {
   const sections = TEMPLATE_SECTIONS[String(report.template_id)] ?? TEMPLATE_SECTIONS.other;
   const language = report.language === "hi" ? "Hindi" : "English";
@@ -164,8 +178,12 @@ Examination metadata supplied by the doctor:
 - Patient sex: ${String(report.patient_sex || "Not provided")}
 - Clinical indication: ${String(report.clinical_indication || "Not provided")}
 - Comparison information: ${String(report.comparison || "No previous study provided for comparison")}
-- Images supplied: ${String(report.image_count)}
+- Images supplied in this AI call: ${String(report.image_count)}
+- Complete study image count: ${String(report.total_images || report.image_count)}
+- Analysis batch: ${report.batch_index === undefined ? "Single image batch" : `${Number(report.batch_index) + 1} of ${String(report.batch_total)}`}
 - DICOM conversion notes: ${String(report.dicom_notes || "None")}
+
+${report.batch_index === undefined ? "" : "This is one batch of a complete multi-image study. Analyse every supplied image in this batch. Do not claim that this batch alone represents the whole study; a later synthesis step will combine all batches."}
 
 Use these examination-specific finding sections, in this order, and include every section exactly once:
 ${sections.map((section, index) => `${index + 1}. ${section}`).join("\n")}

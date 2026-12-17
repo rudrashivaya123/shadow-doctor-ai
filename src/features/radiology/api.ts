@@ -1,5 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
-import type { RadiologyReport, RadiologyReportBundle, RadiologyReportData } from "./types";
+import type { RadiologyGenerationResult, RadiologyReport, RadiologyReportBundle, RadiologyReportData } from "./types";
 
 async function invoke<T>(body: Record<string, unknown>): Promise<T> {
   const { data, error } = await supabase.functions.invoke("radiology-reports", { body });
@@ -37,8 +37,8 @@ export async function uploadRadiologyFile(path: string, token: string, file: Blo
   if (error) throw new Error(error.message || "Image upload failed.");
 }
 
-export function generateRadiologyReport(reportId: string) {
-  return invoke<RadiologyReportBundle>({ action: "generate", report_id: reportId });
+export function generateRadiologyReport(reportId: string, resume: boolean) {
+  return invoke<RadiologyGenerationResult>({ action: "generate", report_id: reportId, resume });
 }
 
 export function deleteRadiologyReport(reportId: string) {
