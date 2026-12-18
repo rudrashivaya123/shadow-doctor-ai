@@ -15,7 +15,7 @@ import {
 const BUCKET = "radiology-images";
 const MODEL = "openai/gpt-6-astra";
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
-const MAX_STUDY_IMAGES = 500;
+const MAX_STUDY_IMAGES = 2_000;
 const ANALYSIS_BATCH_SIZE = 5;
 const ANALYSIS_LEASE_MS = 10 * 60_000;
 const RATE_WINDOW_MS = 60_000;
@@ -100,12 +100,24 @@ async function createVersion(admin: AdminClient, report: ReportRow, data: unknow
   if (error) throw new Error("Could not save the report version.");
 }
 
+async function readAllImages(admin: AdminClient, reportId: string): Promise<ImageRow[]> {
+  const images: ImageRow[] = [];
+  for (let offset = 0; ; ) {
+    const { data, error } = await admin.from("radiology_report_images").select("*").eq("report_id", reportId).order("sort_order").order("id").range(offset, offset + 99);
+    if (error) throw new Error("Could not load every study image.");
+    if (!data?.length) break;
+    images.push(...data as ImageRow[]);
+    offset += data.length;
+  }
+  return images;
+}
+
 async function reportBundle(admin: AdminClient, report: ReportRow) {
-  const [{ data: images, error: imagesError }, { data: versions, error: versionsError }] = await Promise.all([
-    admin.from("radiology_report_images").select("id, report_id, original_name, mime_type, storage_path, rendered_storage_path, size_bytes, analysis_note, upload_status, sort_order").eq("report_id", report.id).order("sort_order"),
+  const [images, { data: versions, error: versionsError }] = await Promise.all([
+    readAllImages(admin, report.id),
     admin.from("radiology_report_versions").select("id, report_id, version_number, source, report_data, created_at").eq("report_id", report.id).order("version_number", { ascending: false }),
   ]);
-  if (imagesError || versionsError) throw new Error("Could not load report history.");
+  if (versionsError) throw new Error("Could not load report history.");
   const imagesWithUrls = await Promise.all((images ?? []).map(async (image) => {
     const path = image.rendered_storage_path || image.storage_path;
     const { data } = await admin.storage.from(BUCKET).createSignedUrl(path, 3600);
@@ -346,8 +358,8 @@ async function processAnalysisStep(admin: AdminClient, initialReport: ReportRow,
         return progressResponse(nextCompleted, total);
       }
 
-      const { data: rows, error: imagesError } = await admin.from("radiology_report_images").select("*").eq("report_id", report.id).order("sort_order").range(completed, Math.min(total, completed + ANALYSIS_BATCH_SIZE) - 1);
-      if (imagesError) throw new Error("Could not load the next image batch.");
+      const { data: rows, error: imagesError } = await admin.from("radiology_report_images").select("*").eq("report_id", report.id).order("sort_order").order("id").range(completed, Math.min(total, completed + ANALYSIS_BATCH_SIZE) - 1);
+      if (imagesError || rows?.length !== Math.min(ANALYSIS_BATCH_SIZE, total - completed)) throw new Error("Could not load every image in the next batch. No images were skipped.");
       const images = await verifiedImages(admin, (rows ?? []) as ImageRow[]);
       const batchData = await generateBatchWithAi(report, images, batchIndex, batchTotal);
       const { error: batchInsertError } = await admin.from("radiology_report_analysis_batches").insert({
@@ -376,13 +388,17 @@ async function processAnalysisStep(admin: AdminClient, initialReport: ReportRow,
     const { data: batches, error: batchesError } = await admin.from("radiology_report_analysis_batches").select("batch_index, report_data").eq("report_id", report.id).order("batch_index");
     if (batchesError || !batches?.length || batches.length !== Math.ceil(total / ANALYSIS_BATCH_SIZE)) throw new Error("One or more image batches are missing. Analysis cannot be finalised.");
     const reportData = await generateFinalWithAi(report, batches);
-    const { data: imageNotes } = await admin.from("radiology_report_images").select("analysis_note").eq("report_id", report.id).order("sort_order");
+    const imageNotes = await readAllImages(admin, report.id);
     const coverageNotes = [...new Set((imageNotes ?? []).map((image) => String(image.analysis_note || "").split(" Archive entry:")[0]).filter(Boolean))];
     reportData.limitations = [...new Set([
-      ...reportData.limitations,
       `Complete study analysis: all ${total} uploaded images were analysed in ${batches.length} image batches before final synthesis.`,
+      "Every uploaded DICOM file was included, but only its first frame was converted. Uncompressed Part 10 conversion is not diagnostic-quality validation.",
+      ...reportData.limitations,
       ...coverageNotes,
-    ])].slice(0, 15);
+    ])];
+    const batchCritical = batches.flatMap((batch) => normaliseDoctorData(report, batch.report_data).critical_findings);
+    reportData.critical_findings = [...new Set([...batchCritical, ...reportData.critical_findings])];
+    normaliseDoctorData(report, reportData);
 
     const { data: updated, error: updateError } = await admin.from("radiology_reports").update({
       report_data: reportData,
@@ -429,11 +445,10 @@ async function processAnalysisStep(admin: AdminClient, initialReport: ReportRow,
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return response({ error: "Method not allowed" }, 405);
-  let admin: AdminClient | undefined;
   try {
     const user = await authenticate(req);
     if (!user) return response({ error: "Authentication required" }, 401);
-    admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+    const admin: AdminClient = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
     if (!await subscriptionAllowed(admin, user.id)) {
       return response({ error: "Your free trial has ended. Upgrade to continue.", code: "TRIAL_EXPIRED" }, 403);
     }
@@ -484,11 +499,14 @@ Deno.serve(async (req) => {
     if (body.action === "generate") return await processAnalysisStep(admin, activeReport, user.id, body.resume ?? false);
 
     if (body.action === "delete") {
-      const { data: images } = await admin.from("radiology_report_images").select("storage_path, rendered_storage_path").eq("report_id", activeReport.id);
+      if (activeReport.analysis_lease_expires_at && new Date(String(activeReport.analysis_lease_expires_at)).getTime() > Date.now()) return response({ error: "Wait for the current analysis batch before deleting this study." }, 409);
+      const images = await readAllImages(admin, activeReport.id);
       const paths = (images ?? []).flatMap((image) => [image.storage_path, image.rendered_storage_path].filter((path): path is string => Boolean(path)));
       if (paths.length) {
-        const { error } = await admin.storage.from(BUCKET).remove(paths);
-        if (error) throw new Error("Could not remove the private study images.");
+        for (let start = 0; start < paths.length; start += 100) {
+          const { error } = await admin.storage.from(BUCKET).remove(paths.slice(start, start + 100));
+          if (error) throw new Error("Could not remove the private study images.");
+        }
       }
       const { error } = await admin.from("radiology_reports").delete().eq("id", activeReport.id).eq("user_id", user.id);
       if (error) throw new Error("Could not delete the radiology report.");
@@ -515,12 +533,13 @@ Deno.serve(async (req) => {
             if (error) throw new Error("Could not prepare the DICOM preview upload.");
             renderedUpload = data;
           }
-          return { image, index, storagePath, renderedPath, originalUpload, renderedUpload };
+          return { id: crypto.randomUUID(), image, index, storagePath, renderedPath, originalUpload, renderedUpload };
         }));
         prepared.push(...results);
       }
 
-      const { data: insertedRows, error: insertError } = await admin.from("radiology_report_images").insert(prepared.map((entry) => ({
+      const { error: insertError } = await admin.from("radiology_report_images").insert(prepared.map((entry) => ({
+        id: entry.id,
         report_id: activeReport.id,
         user_id: user.id,
         original_name: entry.image.original_name,
@@ -531,11 +550,10 @@ Deno.serve(async (req) => {
         analysis_note: entry.image.analysis_note,
         upload_status: "pending",
         sort_order: entry.index,
-      }))).select("id, sort_order");
+      })));
       if (insertError) throw new Error("Could not save the image references.");
-      const rowIds = new Map((insertedRows ?? []).map((row) => [row.sort_order, row.id]));
       const uploads = prepared.map((entry) => ({
-        image_id: rowIds.get(entry.index),
+        image_id: entry.id,
         storage_path: entry.storagePath,
         upload_token: entry.originalUpload.token,
         rendered_storage_path: entry.renderedPath,

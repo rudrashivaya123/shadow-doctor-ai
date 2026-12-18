@@ -36,8 +36,8 @@ export const reportDataSchema = z.object({
   impression: z.array(reportText(2000)).max(15),
   recommendations: z.array(reportText(2000)).max(15),
   quality_assessment: reportText(2000),
-  limitations: z.array(reportText(2000)).max(15),
-  critical_findings: z.array(reportText(2000)).max(15),
+  limitations: z.array(reportText(2000)).max(2017),
+  critical_findings: z.array(reportText(2000)).max(6015),
   specialist_review_required: z.literal(true),
 }).strict();
 

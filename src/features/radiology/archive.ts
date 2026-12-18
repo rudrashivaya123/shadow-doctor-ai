@@ -63,7 +63,7 @@ export async function extractDicomZip(file: File, availableCapacity = MAX_DICOM_
   try {
     unzipped = unzipSync(archiveBytes, {
       filter: (entry) => {
-        if (entry.name.endsWith("/") || entry.name.startsWith("__MACOSX/")) return false;
+        if (entry.name.endsWith("/") || entry.name.startsWith("__MACOSX/") || entry.name.split("/").pop()?.toUpperCase() === "DICOMDIR") return false;
         entryCount += 1;
         if (entryCount > MAX_DICOM_ZIP_ENTRIES) throw new Error("ZIP archives can contain at most 2,000 files.");
         extractedBytes += entry.originalSize;

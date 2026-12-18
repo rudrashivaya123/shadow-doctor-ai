@@ -206,7 +206,7 @@ export default function RadiologyReportsPage({ language }: Props) {
 
   const runAnalysis = async (reportId: string) => {
     let result = await generateRadiologyReport(reportId, true);
-    while (!result.analysis_complete) {
+    while (result.analysis_complete === false) {
       setAnalysisProgress({ completedImages: result.completed_images, totalImages: result.total_images, finalising: result.finalising });
       await new Promise<void>((resolve) => { setTimeout(resolve, 1000); });
       result = await generateRadiologyReport(reportId, false);
@@ -378,7 +378,7 @@ export default function RadiologyReportsPage({ language }: Props) {
           </Card>
 
           <Card className="glass-card">
-            <CardHeader><CardTitle>Medical images</CardTitle><CardDescription>Upload JPG, PNG, WebP or DICOM files, or a complete DICOM ZIP study up to 100 MB. Every prepared image is analysed.</CardDescription></CardHeader>
+            <CardHeader><CardTitle>Medical images</CardTitle><CardDescription>Upload JPG, PNG, WebP or DICOM files, or a complete DICOM ZIP study up to 100 MB. Every prepared image is analysed. Larger studies take longer and use more AI credits.</CardDescription></CardHeader>
             <CardContent className="space-y-4">
               <button type="button" onClick={() => fileInput.current?.click()} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); void addFiles(Array.from(event.dataTransfer.files)); }} className="w-full rounded-xl border-2 border-dashed border-primary/40 bg-primary/5 p-8 text-center hover:bg-primary/10 transition-colors">
                 {processingFiles ? <Loader2 className="h-8 w-8 mx-auto text-primary animate-spin" /> : <UploadCloud className="h-8 w-8 mx-auto text-primary" />}
@@ -387,9 +387,9 @@ export default function RadiologyReportsPage({ language }: Props) {
               </button>
               <input ref={fileInput} type="file" multiple accept=".dcm,.zip,application/dicom,application/zip,application/x-zip-compressed,image/jpeg,image/png,image/webp" className="hidden" onChange={(event) => { void addFiles(Array.from(event.target.files ?? [])); event.target.value = ""; }} />
               {pendingFiles.length > 0 && <div className="rounded-lg border border-primary/30 bg-primary/5 p-3 text-sm"><span className="font-medium">{pendingFiles.length} image(s) ready</span><span className="block text-xs text-muted-foreground mt-1">Complete study retained. No files are selected away or omitted.</span></div>}
-              {pendingFiles.length > 0 && <div className="grid grid-cols-2 md:grid-cols-3 gap-3">{pendingFiles.map((item) => (
+              {pendingFiles.length > 0 && <div className="grid grid-cols-2 md:grid-cols-3 gap-3 max-h-[36rem] overflow-y-auto">{pendingFiles.map((item) => (
                 <div key={item.localId} className="relative rounded-lg border border-border/60 overflow-hidden bg-muted/20">
-                  <img src={item.previewUrl} alt={item.file.name} className="h-32 w-full object-contain" />
+                  <img loading="lazy" src={item.previewUrl} alt={item.file.name} className="h-32 w-full object-contain" />
                   <Button variant="destructive" size="icon" className="absolute right-1 top-1 h-7 w-7" onClick={() => { URL.revokeObjectURL(item.previewUrl); setPendingFiles((current) => current.filter((file) => file.localId !== item.localId)); }}><Trash2 className="h-3.5 w-3.5" /></Button>
                   <div className="p-2"><p className="text-xs truncate">{item.file.name}</p>{item.conversionNote && <p className="text-[10px] text-warning mt-1">{item.conversionNote}</p>}</div>
                 </div>
@@ -406,7 +406,7 @@ export default function RadiologyReportsPage({ language }: Props) {
             <Card className="glass-card">
               <CardHeader><CardTitle className="text-base flex items-center gap-2"><FileImage className="h-4 w-4 text-primary" />Study images</CardTitle><CardDescription>{currentReport.patient_name} · {currentReport.examination_type}</CardDescription></CardHeader>
               <CardContent className="grid grid-cols-2 gap-2">
-                {images.map((image) => <a key={image.id} href={image.preview_url} target="_blank" rel="noreferrer" className="rounded-lg border border-border/60 overflow-hidden bg-muted/20"><img src={image.preview_url} alt={image.original_name} className="h-36 w-full object-contain" /><p className="p-2 text-[11px] truncate">{image.original_name}</p>{image.rendered_storage_path && <Badge className="m-2 mt-0" variant="outline">DICOM first frame</Badge>}</a>)}
+                {images.map((image) => <a key={image.id} href={image.preview_url} target="_blank" rel="noreferrer" className="rounded-lg border border-border/60 overflow-hidden bg-muted/20"><img loading="lazy" src={image.preview_url} alt={image.original_name} className="h-36 w-full object-contain" /><p className="p-2 text-[11px] truncate">{image.original_name}</p>{image.rendered_storage_path && <Badge className="m-2 mt-0" variant="outline">DICOM first frame</Badge>}</a>)}
               </CardContent>
             </Card>
             {busy === "generate" && analysisProgress && <Alert><Loader2 className="h-4 w-4 animate-spin" /><AlertDescription>{analysisProgress.finalising ? "Combining all completed image batches…" : `Analysed ${analysisProgress.completedImages} of ${analysisProgress.totalImages} images. Completed batches are saved.`}</AlertDescription></Alert>}
