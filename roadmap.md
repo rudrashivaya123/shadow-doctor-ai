@@ -1,10 +1,8 @@
 # ShadowMD roadmap
 
-## In progress
-
-- Test the approved faster image-capable radiology model with complete-study coverage, saved progress and mandatory review safeguards; measure actual latency before claiming the one-to-two-minute target.
-
 ## Completed
+
+- Faster-model benchmark completed: all 112 synthetic DICOM-derived files analysed with GPT-5.4 mini in 274.9 seconds, plus 77.3 seconds of uploads. The one-to-two-minute target was not met. Completed-output display and mandatory disclaimer verified separately without repeating AI calls. Synthetic results do not validate clinical accuracy.
 
 - Generation streams keepalive frames with actionable terminal errors; five-image downloads run concurrently, final synthesis uses medium reasoning with the existing model, and interruption recovery displays saved counts without automatically replaying inference.
 
