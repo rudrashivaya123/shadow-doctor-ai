@@ -1,10 +1,23 @@
 import { supabase } from "@/integrations/supabase/client";
-import type { RadiologyReport, RadiologyReportBundle, RadiologyReportData } from "./types";
+import type { RadiologyGenerationResult, RadiologyReport, RadiologyReportBundle, RadiologyReportData } from "./types";
+
+export async function radiologyInvocationError(error: unknown): Promise<Error> {
+  const fallback = error instanceof Error ? error.message : "The radiology service could not be reached.";
+  const context = (error as { context?: { json?: () => Promise<unknown> } } | null)?.context;
+  if (context?.json) {
+    try {
+      const body = await context.json() as { error?: unknown; message?: unknown };
+      const message = typeof body.error === "string" ? body.error : typeof body.message === "string" ? body.message : "";
+      if (message) return new Error(message);
+    } catch { /* Use the SDK message when the error response has no JSON body. */ }
+  }
+  return new Error(fallback);
+}
 
 async function invoke<T>(body: Record<string, unknown>): Promise<T> {
   const { data, error } = await supabase.functions.invoke("radiology-reports", { body });
   if (data?.error) throw new Error(data.error);
-  if (error) throw new Error(error.message || "The radiology service could not be reached.");
+  if (error) throw await radiologyInvocationError(error);
   return data as T;
 }
 
@@ -37,8 +50,8 @@ export async function uploadRadiologyFile(path: string, token: string, file: Blo
   if (error) throw new Error(error.message || "Image upload failed.");
 }
 
-export function generateRadiologyReport(reportId: string) {
-  return invoke<RadiologyReportBundle>({ action: "generate", report_id: reportId });
+export function generateRadiologyReport(reportId: string, resume: boolean) {
+  return invoke<RadiologyGenerationResult>({ action: "generate", report_id: reportId, resume });
 }
 
 export function deleteRadiologyReport(reportId: string) {

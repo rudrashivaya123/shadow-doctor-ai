@@ -40,6 +40,11 @@ export interface RadiologyReport {
   detail_level: RadiologyDetailLevel;
   language: RadiologyLanguage;
   status: RadiologyReportStatus;
+  analysis_state: "idle" | "processing" | "paused" | "failed" | "completed";
+  analysis_total_images: number;
+  analysis_completed_images: number;
+  analysis_pause_reason: string;
+  analysis_resume_after: string | null;
   report_data: Partial<RadiologyReportData> | null;
   ai_model: string | null;
   generation_error: string;
@@ -84,4 +89,15 @@ export interface PendingRadiologyFile {
   renderedBlob: Blob | null;
   previewUrl: string;
   conversionNote: string;
+  analysisNote: string;
 }
+
+export interface RadiologyAnalysisProgress {
+  completedImages: number;
+  totalImages: number;
+  finalising: boolean;
+}
+
+export type RadiologyGenerationResult =
+  | { analysis_complete: false; completed_images: number; total_images: number; finalising: boolean }
+  | ({ analysis_complete: true } & RadiologyReportBundle);
