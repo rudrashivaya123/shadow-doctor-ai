@@ -166,20 +166,18 @@ async function validateStoredImage(admin: AdminClient, path: string, kind: "dico
 
 async function verifiedImages(admin: AdminClient, images: ImageRow[]): Promise<VerifiedImage[]> {
   if (!images.length || images.length > ANALYSIS_BATCH_SIZE) throw new Error("Each AI analysis batch requires between one and five images.");
-  const verified: VerifiedImage[] = [];
-  for (const image of images) {
+  return await Promise.all(images.map(async (image) => {
     const originalBlob = await validateStoredImage(admin, image.storage_path, image.mime_type === "application/dicom" ? "dicom" : "image");
     const analysisPath = image.rendered_storage_path || image.storage_path;
     const blob = image.rendered_storage_path ? await validateStoredImage(admin, analysisPath, "image") : originalBlob;
     await admin.from("radiology_report_images").update({ upload_status: "ready", size_bytes: originalBlob.size }).eq("id", image.id);
-    verified.push({
+    return {
       id: image.id,
       blob,
       mime: image.rendered_storage_path ? "image/png" : image.mime_type,
       note: image.analysis_note || (image.rendered_storage_path ? `${image.original_name}: DICOM first frame only` : image.original_name),
-    });
-  }
-  return verified;
+    };
+  }));
 }
 
 function bytesToBase64(bytes: Uint8Array) {
@@ -190,12 +188,12 @@ function bytesToBase64(bytes: Uint8Array) {
   return btoa(binary);
 }
 
-async function requestStructuredReport(instructions: string, content: VisionContent): Promise<unknown> {
+async function requestStructuredReport(instructions: string, content: VisionContent, effort: "high" | "medium" = "high"): Promise<unknown> {
   const stream = await streamResponse({
     model: MODEL,
     instructions,
     input: [{ role: "user", content }],
-    reasoning: { effort: "high" },
+    reasoning: { effort },
     text: { format: { type: "json_schema", name: "radiology_report", schema: REPORT_JSON_SCHEMA, strict: true } },
   });
   let output = "";
@@ -258,7 +256,7 @@ Complete structured image-batch evidence:
 ${JSON.stringify(evidence)}
 
 Set examination_name from the supplied examination metadata. Preserve the supplied clinical indication and comparison information. Do not introduce any observation that is not supported by this complete set of batch evidence.`;
-  const parsed = await requestStructuredReport(RADIOLOGY_FINAL_SYSTEM_PROMPT, [{ type: "input_text", text: prompt }]);
+  const parsed = await requestStructuredReport(RADIOLOGY_FINAL_SYSTEM_PROMPT, [{ type: "input_text", text: prompt }], "medium");
   return normaliseDoctorData(report, parsed);
 }
 
@@ -496,7 +494,33 @@ Deno.serve(async (req) => {
     if (!activeReport) return response({ error: "Report not found." }, 404);
 
     if (body.action === "get") return response(await reportBundle(admin, activeReport));
-    if (body.action === "generate") return await processAnalysisStep(admin, activeReport, user.id, body.resume ?? false);
+    if (body.action === "generate") {
+      // Send headers immediately and keep the connection alive while the bounded
+      // batch runs. A disconnected client never starts a second inference call.
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream({
+        async start(controller) {
+          let connected = true;
+          const send = (value: unknown) => {
+            if (!connected) return;
+            try { controller.enqueue(encoder.encode(JSON.stringify(value) + "\n")); }
+            catch { connected = false; }
+          };
+          send({ type: "working" });
+          const heartbeat = setInterval(() => send({ type: "working" }), 5000);
+          try {
+            const result = await processAnalysisStep(admin, activeReport, user.id, body.resume ?? false);
+            send({ type: "result", status: result.status, data: await result.json() });
+          } catch {
+            send({ type: "result", status: 500, data: { error: "Analysis was interrupted. Reopen this study to check saved progress before resuming." } });
+          } finally {
+            clearInterval(heartbeat);
+            if (connected) { try { controller.close(); } catch { /* Client disconnected. */ } }
+          }
+        },
+      });
+      return new Response(stream, { headers: { ...corsHeaders, "Content-Type": "application/x-ndjson", "Cache-Control": "no-cache" } });
+    }
 
     if (body.action === "delete") {
       if (activeReport.analysis_lease_expires_at && new Date(String(activeReport.analysis_lease_expires_at)).getTime() > Date.now()) return response({ error: "Wait for the current analysis batch before deleting this study." }, 409);

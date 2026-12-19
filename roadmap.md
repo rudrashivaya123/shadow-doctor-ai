@@ -2,6 +2,8 @@
 
 ## Completed
 
+- Generation streams keepalive frames with actionable terminal errors; five-image downloads run concurrently, final synthesis uses medium reasoning with the existing model, and interruption recovery displays saved counts without automatically replaying inference.
+
 - Phase 1: Read-only architecture audit and additive implementation plan.
 - Phase 2: Protected Medical Knowledge Centre foundation, source/document review queue, private PDF uploads, and role-based administrator access.
 - Phase 6 (owner-requested expansion): Separate AI Radiology Report Generator for X-ray, CT and MRI, with editable structured reports, private JPG/PNG/WebP and DICOM uploads, first-frame DICOM conversion, authenticated history, doctor approval, PDF/print export, and explicit radiologist-review safeguards.

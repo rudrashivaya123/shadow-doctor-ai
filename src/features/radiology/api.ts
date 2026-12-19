@@ -50,8 +50,51 @@ export async function uploadRadiologyFile(path: string, token: string, file: Blo
   if (error) throw new Error(error.message || "Image upload failed.");
 }
 
-export function generateRadiologyReport(reportId: string, resume: boolean) {
-  return invoke<RadiologyGenerationResult>({ action: "generate", report_id: reportId, resume });
+export async function readRadiologyGeneration(response: Response): Promise<RadiologyGenerationResult> {
+  if (!response.ok) {
+    throw await radiologyInvocationError({ context: response });
+  }
+  if (!response.headers.get("content-type")?.includes("application/x-ndjson")) {
+    const data = await response.json();
+    if (data.error) throw new Error(data.error);
+    return data;
+  }
+  if (!response.body) throw new Error("Analysis connection was interrupted. Reopen the study to check saved progress before resuming.");
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let pending = "";
+  let result: RadiologyGenerationResult | undefined;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      pending += decoder.decode(value, { stream: !done });
+      const lines = pending.split("\n");
+      pending = lines.pop() ?? "";
+      if (done && pending.trim()) lines.push(pending);
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        const event = JSON.parse(line);
+        if (event.type === "result") {
+          if (event.status >= 400 || event.data.error) throw new Error(event.data.error || "Report generation failed. Completed batches are saved.");
+          result = event.data;
+        }
+      }
+      if (done) break;
+    }
+  } finally { reader.releaseLock(); }
+  if (!result) throw new Error("Analysis connection was interrupted. Reopen the study to check saved progress before resuming.");
+  return result;
+}
+
+export async function generateRadiologyReport(reportId: string, resume: boolean) {
+  const { data: { session }, error } = await supabase.auth.getSession();
+  if (error || !session) throw new Error("Please sign in again to generate a report.");
+  const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/radiology-reports`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY, Authorization: `Bearer ${session.access_token}` },
+    body: JSON.stringify({ action: "generate", report_id: reportId, resume }),
+  });
+  return readRadiologyGeneration(response);
 }
 
 export function deleteRadiologyReport(reportId: string) {

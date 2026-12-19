@@ -223,6 +223,7 @@ export default function RadiologyReportsPage({ language }: Props) {
         await refreshHistory();
         toast({ title: "Report regenerated", description: "A new AI version was added to the report history." });
       } catch (error) {
+        try { applyBundle(await getRadiologyReport(currentReport.id)); } catch { /* Do not replay an interrupted AI request. */ }
         toast({ title: "Generation failed", description: error instanceof Error ? error.message : "Please try again", variant: "destructive" });
       } finally { setBusy(null); setAnalysisProgress(null); }
       return;
@@ -409,6 +410,7 @@ export default function RadiologyReportsPage({ language }: Props) {
                 {images.map((image) => <a key={image.id} href={image.preview_url} target="_blank" rel="noreferrer" className="rounded-lg border border-border/60 overflow-hidden bg-muted/20"><img loading="lazy" src={image.preview_url} alt={image.original_name} className="h-36 w-full object-contain" /><p className="p-2 text-[11px] truncate">{image.original_name}</p>{image.rendered_storage_path && <Badge className="m-2 mt-0" variant="outline">DICOM first frame</Badge>}</a>)}
               </CardContent>
             </Card>
+            {currentReport.analysis_total_images > 0 && !analysisProgress && currentReport.analysis_state !== "completed" && <Alert><AlertDescription>{`Saved analysis: ${currentReport.analysis_completed_images} of ${currentReport.analysis_total_images} images. Regenerate continues from saved batches; no re-upload is needed.`}</AlertDescription></Alert>}
             {busy === "generate" && analysisProgress && <Alert><Loader2 className="h-4 w-4 animate-spin" /><AlertDescription>{analysisProgress.finalising ? "Combining all completed image batches…" : `Analysed ${analysisProgress.completedImages} of ${analysisProgress.totalImages} images. Completed batches are saved.`}</AlertDescription></Alert>}
             {currentReport.generation_error && <Alert variant="destructive"><AlertTriangle className="h-4 w-4" /><AlertTitle>Generation needs attention</AlertTitle><AlertDescription>{currentReport.generation_error} Completed batches are preserved; use Regenerate to resume.</AlertDescription></Alert>}
           </div>
