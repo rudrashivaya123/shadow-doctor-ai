@@ -2,9 +2,8 @@ import { getRadiologyTemplate } from "./templates";
 import type { RadiologyReport, RadiologyReportData } from "./types";
 
 export const AI_RADIOLOGY_DISCLAIMER = "AI-generated preliminary report. Requires review, correction and approval by a qualified medical professional before clinical use.";
-export const MAX_RADIOLOGY_IMAGES = 2_000;
+export const MAX_RADIOLOGY_IMAGES = 5;
 export const MAX_RADIOLOGY_FILE_BYTES = 20 * 1024 * 1024;
-export const MAX_RADIOLOGY_STUDY_BYTES = 200 * 1024 * 1024;
 
 export function emptyRadiologyReport(templateId: string, indication = "", comparison = ""): RadiologyReportData {
   const template = getRadiologyTemplate(templateId);

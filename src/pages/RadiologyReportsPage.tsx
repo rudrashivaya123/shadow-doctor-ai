@@ -31,7 +31,6 @@ import { extractDicomZip, isDicomZip } from "@/features/radiology/archive";
 import {
   emptyRadiologyReport,
   MAX_RADIOLOGY_IMAGES,
-  MAX_RADIOLOGY_STUDY_BYTES,
   radiologyFileKind,
   safeRadiologyReportData,
   validateRadiologyFile,
@@ -39,7 +38,6 @@ import {
 import { getRadiologyTemplate, RADIOLOGY_TEMPLATES } from "@/features/radiology/templates";
 import type {
   PendingRadiologyFile,
-  RadiologyAnalysisProgress,
   RadiologyDetailLevel,
   RadiologyLanguage,
   RadiologyModality,
@@ -76,8 +74,6 @@ export default function RadiologyReportsPage({ language }: Props) {
   const [pendingFiles, setPendingFiles] = useState<PendingRadiologyFile[]>([]);
   const [processingFiles, setProcessingFiles] = useState(false);
   const [creating, setCreating] = useState(false);
-  const [uploadProgress, setUploadProgress] = useState({ completed: 0, total: 0 });
-  const [analysisProgress, setAnalysisProgress] = useState<RadiologyAnalysisProgress | null>(null);
   const [busy, setBusy] = useState<"save" | "generate" | "approve" | null>(null);
   const [currentReport, setCurrentReport] = useState<RadiologyReport | null>(null);
   const [reportData, setReportData] = useState<RadiologyReportData>(() => emptyRadiologyReport("chest-xray"));
@@ -140,50 +136,53 @@ export default function RadiologyReportsPage({ language }: Props) {
   const addFiles = async (files: File[]) => {
     if (!files.length) return;
     setProcessingFiles(true);
-    const candidates: { file: File; analysisNote: string; displayNote?: string }[] = [];
-    const prepared: PendingRadiologyFile[] = [];
+    const candidates: { file: File; analysisNote: string }[] = [];
     try {
       for (const file of files) {
         const remaining = MAX_RADIOLOGY_IMAGES - pendingFiles.length - candidates.length;
-        if (remaining <= 0) throw new Error(`A study can contain at most ${MAX_RADIOLOGY_IMAGES} images.`);
-        if (isDicomZip(file)) {
-          const extracted = await extractDicomZip(file, remaining);
-          candidates.push(...extracted.files);
-        } else {
-          candidates.push({ file, analysisNote: "" });
+        if (remaining <= 0) {
+          toast({ title: `Maximum ${MAX_RADIOLOGY_IMAGES} analysed images`, variant: "destructive" });
+          break;
+        }
+        try {
+          if (isDicomZip(file)) {
+            const extracted = await extractDicomZip(file, remaining);
+            candidates.push(...extracted.files);
+            if (extracted.omittedCount > 0) {
+              toast({ title: `${extracted.omittedCount} DICOM files were not selected`, description: extracted.selectionNote });
+            }
+          } else {
+            candidates.push({ file, analysisNote: "" });
+          }
+        } catch (error) {
+          toast({ title: `Could not add ${file.name}`, description: error instanceof Error ? error.message : "Unsupported ZIP archive", variant: "destructive" });
         }
       }
-
-      const totalBytes = pendingFiles.reduce((sum, item) => sum + item.file.size, 0) + candidates.reduce((sum, item) => sum + item.file.size, 0);
-      if (totalBytes > MAX_RADIOLOGY_STUDY_BYTES) throw new Error("The complete study exceeds the 200 MB original-image safety limit. No files were added.");
 
       for (const candidate of candidates) {
-        const { file, analysisNote, displayNote } = candidate;
-        const validationError = await validateRadiologyFile(file);
-        if (validationError) throw new Error(validationError);
-        let renderedBlob: Blob | null = null;
-        let conversionNote = displayNote ?? "";
-        let completeAnalysisNote = analysisNote;
-        if (radiologyFileKind(file) === "dicom") {
-          const converted = await convertDicomFirstFrame(file);
-          renderedBlob = converted.blob;
-          conversionNote = [displayNote, converted.note].filter(Boolean).join(" · ");
-          completeAnalysisNote = [analysisNote, converted.note].filter(Boolean).join(" ");
+        const { file, analysisNote } = candidate;
+        try {
+          const validationError = await validateRadiologyFile(file);
+          if (validationError) throw new Error(validationError);
+          let renderedBlob: Blob | null = null;
+          let conversionNote = analysisNote;
+          if (radiologyFileKind(file) === "dicom") {
+            const converted = await convertDicomFirstFrame(file);
+            renderedBlob = converted.blob;
+            conversionNote = [analysisNote, converted.note].filter(Boolean).join(" ");
+          }
+          const previewUrl = URL.createObjectURL(renderedBlob ?? file);
+          setPendingFiles((current) => [...current, {
+            localId: crypto.randomUUID(),
+            file: file.type === "application/dicom" || file.name.toLowerCase().endsWith(".dcm") ? new File([file], file.name, { type: "application/dicom" }) : file,
+            renderedBlob,
+            previewUrl,
+            conversionNote,
+          }]);
+        } catch (error) {
+          toast({ title: `Could not add ${file.name}`, description: error instanceof Error ? error.message : "Unsupported image", variant: "destructive" });
         }
-        prepared.push({
-          localId: crypto.randomUUID(),
-          file: file.type === "application/dicom" || file.name.toLowerCase().endsWith(".dcm") ? new File([file], file.name, { type: "application/dicom" }) : file,
-          renderedBlob,
-          previewUrl: URL.createObjectURL(renderedBlob ?? file),
-          conversionNote,
-          analysisNote: completeAnalysisNote,
-        });
       }
-      setPendingFiles((current) => [...current, ...prepared]);
-      toast({ title: `${prepared.length} image(s) ready`, description: "Every prepared file will be included in the analysis." });
-    } catch (error) {
-      prepared.forEach((item) => URL.revokeObjectURL(item.previewUrl));
-      toast({ title: "No files were added", description: error instanceof Error ? error.message : "The complete study could not be prepared.", variant: "destructive" });
     } finally {
       setProcessingFiles(false);
     }
@@ -200,31 +199,19 @@ export default function RadiologyReportsPage({ language }: Props) {
     setIndication("");
     setComparison("");
     setReportData(emptyRadiologyReport(templateId));
-    setUploadProgress({ completed: 0, total: 0 });
-    setAnalysisProgress(null);
-  };
-
-  const runAnalysis = async (reportId: string) => {
-    let result = await generateRadiologyReport(reportId, true);
-    while (result.analysis_complete === false) {
-      setAnalysisProgress({ completedImages: result.completed_images, totalImages: result.total_images, finalising: result.finalising });
-      await new Promise<void>((resolve) => { setTimeout(resolve, 1000); });
-      result = await generateRadiologyReport(reportId, false);
-    }
-    return result;
   };
 
   const generate = async () => {
     if (currentReport) {
       setBusy("generate");
       try {
-        const bundle = await runAnalysis(currentReport.id);
+        const bundle = await generateRadiologyReport(currentReport.id);
         applyBundle(bundle);
         await refreshHistory();
         toast({ title: "Report regenerated", description: "A new AI version was added to the report history." });
       } catch (error) {
         toast({ title: "Generation failed", description: error instanceof Error ? error.message : "Please try again", variant: "destructive" });
-      } finally { setBusy(null); setAnalysisProgress(null); }
+      } finally { setBusy(null); }
       return;
     }
     if (!selectedPatient || !consent) {
@@ -264,21 +251,17 @@ export default function RadiologyReportsPage({ language }: Props) {
         mime_type: item.file.type,
         size_bytes: item.file.size,
         rendered_size: item.renderedBlob?.size ?? null,
-        analysis_note: item.analysisNote,
+        analysis_note: item.conversionNote,
       })));
-      setUploadProgress({ completed: 0, total: uploads.length });
-      for (let index = 0; index < uploads.length; index += 3) {
-        const chunk = uploads.slice(index, index + 3);
-        await Promise.all(chunk.map(async (upload, offset) => {
-          const pending = pendingFiles[index + offset];
-          await uploadRadiologyFile(upload.storage_path, upload.upload_token, pending.file, pending.file.type);
-          if (upload.rendered_storage_path && upload.rendered_upload_token && pending.renderedBlob) {
-            await uploadRadiologyFile(upload.rendered_storage_path, upload.rendered_upload_token, pending.renderedBlob, "image/png");
-          }
-        }));
-        setUploadProgress({ completed: index + chunk.length, total: uploads.length });
+      for (let index = 0; index < uploads.length; index += 1) {
+        const upload = uploads[index];
+        const pending = pendingFiles[index];
+        await uploadRadiologyFile(upload.storage_path, upload.upload_token, pending.file, pending.file.type);
+        if (upload.rendered_storage_path && upload.rendered_upload_token && pending.renderedBlob) {
+          await uploadRadiologyFile(upload.rendered_storage_path, upload.rendered_upload_token, pending.renderedBlob, "image/png");
+        }
       }
-      const bundle = await runAnalysis(report.id);
+      const bundle = await generateRadiologyReport(report.id);
       applyBundle(bundle);
       await refreshHistory();
       toast({ title: "Preliminary report generated", description: "Review every observation and interpretation before approval." });
@@ -287,7 +270,7 @@ export default function RadiologyReportsPage({ language }: Props) {
         try { applyBundle(await getRadiologyReport(createdId)); } catch { /* Preserve the original error. */ }
       }
       toast({ title: "Could not generate report", description: error instanceof Error ? error.message : "Please try again", variant: "destructive" });
-    } finally { setCreating(false); setUploadProgress({ completed: 0, total: 0 }); setAnalysisProgress(null); }
+    } finally { setCreating(false); }
   };
 
   const openReport = async (id: string) => {
@@ -378,25 +361,23 @@ export default function RadiologyReportsPage({ language }: Props) {
           </Card>
 
           <Card className="glass-card">
-            <CardHeader><CardTitle>Medical images</CardTitle><CardDescription>Upload JPG, PNG, WebP or DICOM files, or a complete DICOM ZIP study up to 100 MB. Every prepared image is analysed. Larger studies take longer and use more AI credits.</CardDescription></CardHeader>
+            <CardHeader><CardTitle>Medical images</CardTitle><CardDescription>Upload up to five JPG, PNG, WebP or DICOM files, or DICOM ZIP archives up to 100 MB.</CardDescription></CardHeader>
             <CardContent className="space-y-4">
               <button type="button" onClick={() => fileInput.current?.click()} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); void addFiles(Array.from(event.dataTransfer.files)); }} className="w-full rounded-xl border-2 border-dashed border-primary/40 bg-primary/5 p-8 text-center hover:bg-primary/10 transition-colors">
                 {processingFiles ? <Loader2 className="h-8 w-8 mx-auto text-primary animate-spin" /> : <UploadCloud className="h-8 w-8 mx-auto text-primary" />}
                 <span className="block font-medium mt-3">Drop images or a DICOM ZIP here</span>
-                <span className="block text-xs text-muted-foreground mt-1">Complete ZIP studies · Every DICOM file included · AI analysis in batches of up to five</span>
+                <span className="block text-xs text-muted-foreground mt-1">Uncompressed DICOM Part 10 · First frame per file · Five evenly spaced files from larger ZIP studies</span>
               </button>
               <input ref={fileInput} type="file" multiple accept=".dcm,.zip,application/dicom,application/zip,application/x-zip-compressed,image/jpeg,image/png,image/webp" className="hidden" onChange={(event) => { void addFiles(Array.from(event.target.files ?? [])); event.target.value = ""; }} />
-              {pendingFiles.length > 0 && <div className="rounded-lg border border-primary/30 bg-primary/5 p-3 text-sm"><span className="font-medium">{pendingFiles.length} image(s) ready</span><span className="block text-xs text-muted-foreground mt-1">Complete study retained. No files are selected away or omitted.</span></div>}
-              {pendingFiles.length > 0 && <div className="grid grid-cols-2 md:grid-cols-3 gap-3 max-h-[36rem] overflow-y-auto">{pendingFiles.map((item) => (
+              {pendingFiles.length > 0 && <div className="grid grid-cols-2 md:grid-cols-3 gap-3">{pendingFiles.map((item) => (
                 <div key={item.localId} className="relative rounded-lg border border-border/60 overflow-hidden bg-muted/20">
-                  <img loading="lazy" src={item.previewUrl} alt={item.file.name} className="h-32 w-full object-contain" />
+                  <img src={item.previewUrl} alt={item.file.name} className="h-32 w-full object-contain" />
                   <Button variant="destructive" size="icon" className="absolute right-1 top-1 h-7 w-7" onClick={() => { URL.revokeObjectURL(item.previewUrl); setPendingFiles((current) => current.filter((file) => file.localId !== item.localId)); }}><Trash2 className="h-3.5 w-3.5" /></Button>
                   <div className="p-2"><p className="text-xs truncate">{item.file.name}</p>{item.conversionNote && <p className="text-[10px] text-warning mt-1">{item.conversionNote}</p>}</div>
                 </div>
               ))}</div>}
-              <Alert><AlertTriangle className="h-4 w-4" /><AlertDescription>Every uploaded DICOM file is analysed, but only its first frame is converted. Browser conversion is not diagnostic-quality validation; review the complete original study before clinical use.</AlertDescription></Alert>
-              {creating && <Alert><Loader2 className="h-4 w-4 animate-spin" /><AlertDescription>{analysisProgress ? (analysisProgress.finalising ? `All ${analysisProgress.totalImages} images analysed. Combining the batch observations…` : `Analysed ${analysisProgress.completedImages} of ${analysisProgress.totalImages} images. Completed batches are saved.`) : uploadProgress.total > 0 ? `Uploaded ${uploadProgress.completed} of ${uploadProgress.total} original images and previews…` : "Preparing secure study uploads…"}</AlertDescription></Alert>}
-              <Button className="w-full" size="lg" onClick={generate} disabled={creating || processingFiles}>{creating ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <ImagePlus className="h-4 w-4 mr-2" />}{creating ? "Processing the complete study…" : "Generate preliminary report"}</Button>
+              <Alert><AlertTriangle className="h-4 w-4" /><AlertDescription>Selected images do not represent a complete CT or MRI study. Larger ZIP studies are limited to five evenly spaced files. Review the complete original diagnostic-quality study before clinical use.</AlertDescription></Alert>
+              <Button className="w-full" size="lg" onClick={generate} disabled={creating || processingFiles}>{creating ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <ImagePlus className="h-4 w-4 mr-2" />}{creating ? "Uploading and analysing actual images…" : "Generate preliminary report"}</Button>
             </CardContent>
           </Card>
         </div>
@@ -406,11 +387,10 @@ export default function RadiologyReportsPage({ language }: Props) {
             <Card className="glass-card">
               <CardHeader><CardTitle className="text-base flex items-center gap-2"><FileImage className="h-4 w-4 text-primary" />Study images</CardTitle><CardDescription>{currentReport.patient_name} · {currentReport.examination_type}</CardDescription></CardHeader>
               <CardContent className="grid grid-cols-2 gap-2">
-                {images.map((image) => <a key={image.id} href={image.preview_url} target="_blank" rel="noreferrer" className="rounded-lg border border-border/60 overflow-hidden bg-muted/20"><img loading="lazy" src={image.preview_url} alt={image.original_name} className="h-36 w-full object-contain" /><p className="p-2 text-[11px] truncate">{image.original_name}</p>{image.rendered_storage_path && <Badge className="m-2 mt-0" variant="outline">DICOM first frame</Badge>}</a>)}
+                {images.map((image) => <a key={image.id} href={image.preview_url} target="_blank" rel="noreferrer" className="rounded-lg border border-border/60 overflow-hidden bg-muted/20"><img src={image.preview_url} alt={image.original_name} className="h-36 w-full object-contain" /><p className="p-2 text-[11px] truncate">{image.original_name}</p>{image.rendered_storage_path && <Badge className="m-2 mt-0" variant="outline">DICOM first frame</Badge>}</a>)}
               </CardContent>
             </Card>
-            {busy === "generate" && analysisProgress && <Alert><Loader2 className="h-4 w-4 animate-spin" /><AlertDescription>{analysisProgress.finalising ? "Combining all completed image batches…" : `Analysed ${analysisProgress.completedImages} of ${analysisProgress.totalImages} images. Completed batches are saved.`}</AlertDescription></Alert>}
-            {currentReport.generation_error && <Alert variant="destructive"><AlertTriangle className="h-4 w-4" /><AlertTitle>Generation needs attention</AlertTitle><AlertDescription>{currentReport.generation_error} Completed batches are preserved; use Regenerate to resume.</AlertDescription></Alert>}
+            {currentReport.generation_error && <Alert variant="destructive"><AlertTriangle className="h-4 w-4" /><AlertTitle>Generation needs attention</AlertTitle><AlertDescription>{currentReport.generation_error}</AlertDescription></Alert>}
           </div>
           <div className="xl:col-span-8">
             {opening ? <div className="flex justify-center p-12"><Loader2 className="h-7 w-7 animate-spin text-primary" /></div> : <RadiologyReportEditor report={currentReport} data={reportData} patientName={currentReport.patient_name} versions={versions} busy={busy} onChange={setReportData} onSave={save} onRegenerate={generate} onApprove={approve} onDelete={deleteCurrent} onVersion={(version) => { setReportData(safeRadiologyReportData(version.report_data, currentReport.template_id)); toast({ title: `Viewing version ${version.version_number}`, description: "Save to restore this content as a new doctor version." }); }} />}

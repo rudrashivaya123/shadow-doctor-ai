@@ -409,45 +409,6 @@ export type Database = {
         }
         Relationships: []
       }
-      radiology_report_analysis_batches: {
-        Row: {
-          batch_index: number
-          created_at: string
-          id: string
-          image_ids: string[]
-          report_data: NonNullable<Json>
-          report_id: string
-          user_id: string
-        }
-        ComputedFields: never
-        Insert: {
-          batch_index: number
-          created_at?: string
-          id?: string
-          image_ids?: string[]
-          report_data: NonNullable<Json>
-          report_id: string
-          user_id: string
-        }
-        Update: {
-          batch_index?: number
-          created_at?: string
-          id?: string
-          image_ids?: string[]
-          report_data?: NonNullable<Json>
-          report_id?: string
-          user_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "radiology_report_analysis_batches_report_id_fkey"
-            columns: ["report_id"]
-            isOneToOne: false
-            referencedRelation: "radiology_reports"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
       radiology_report_images: {
         Row: {
           analysis_note: string
@@ -544,13 +505,6 @@ export type Database = {
       radiology_reports: {
         Row: {
           ai_model: string | null
-          analysis_completed_images: number
-          analysis_lease_expires_at: string | null
-          analysis_lease_token: string | null
-          analysis_pause_reason: string
-          analysis_resume_after: string | null
-          analysis_state: string
-          analysis_total_images: number
           approved_at: string | null
           body_part: string
           clinical_indication: string
@@ -576,13 +530,6 @@ export type Database = {
         ComputedFields: never
         Insert: {
           ai_model?: string | null
-          analysis_completed_images?: number
-          analysis_lease_expires_at?: string | null
-          analysis_lease_token?: string | null
-          analysis_pause_reason?: string
-          analysis_resume_after?: string | null
-          analysis_state?: string
-          analysis_total_images?: number
           approved_at?: string | null
           body_part: string
           clinical_indication?: string
@@ -607,13 +554,6 @@ export type Database = {
         }
         Update: {
           ai_model?: string | null
-          analysis_completed_images?: number
-          analysis_lease_expires_at?: string | null
-          analysis_lease_token?: string | null
-          analysis_pause_reason?: string
-          analysis_resume_after?: string | null
-          analysis_state?: string
-          analysis_total_images?: number
           approved_at?: string | null
           body_part?: string
           clinical_indication?: string

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { zipSync } from "fflate";
-import { extractDicomZip } from "@/features/radiology/archive";
+import { extractDicomZip, selectEvenlySpaced } from "@/features/radiology/archive";
 
 function dicomBytes(marker: number): Uint8Array<ArrayBuffer> {
   const bytes = new Uint8Array(new ArrayBuffer(140));
@@ -16,26 +16,34 @@ function archiveFile(entries: Record<string, Uint8Array>): File {
   return new File([buffer], "brain-study.zip", { type: "application/zip" });
 }
 
-describe("complete DICOM ZIP study upload", () => {
-  it("keeps every DICOM file, including extensionless entries", async () => {
-    const entries: Record<string, Uint8Array> = { DICOMDIR: new Uint8Array([1, 2, 3]) };
-    for (let index = 1; index <= 112; index += 1) entries[`series/image${index}`] = dicomBytes(index);
-    const result = await extractDicomZip(archiveFile(entries));
-    expect(result.totalDicomFiles).toBe(112);
-    expect(result.files).toHaveLength(112);
-    expect(result.files[0].file.name).toBe("0001-image1");
-    expect(result.files[111].file.name).toBe("0112-image112");
-    expect(result.files.every((item) => item.file.type === "application/dicom")).toBe(true);
-    expect(result.coverageNote).toContain("all 112 DICOM files will be analysed");
+describe("DICOM ZIP study upload", () => {
+  it("selects representative images across the archive instead of only the first files", () => {
+    expect(selectEvenlySpaced([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], 5)).toEqual([1, 4, 7, 9, 12]);
+    expect(selectEvenlySpaced([1, 2, 3], 5)).toEqual([1, 2, 3]);
   });
 
-  it("rejects insufficient capacity instead of silently selecting a subset", async () => {
-    const archive = archiveFile({ "1.dcm": dicomBytes(1), "2.dcm": dicomBytes(2), "3.dcm": dicomBytes(3), "4.dcm": dicomBytes(4) });
-    await expect(extractDicomZip(archive, 3)).rejects.toThrow("No files were omitted automatically");
+  it("extracts extensionless DICOM files and records omitted slices", async () => {
+    const archive = archiveFile({
+      "DICOMDIR": new Uint8Array([1, 2, 3]),
+      "series/image1": dicomBytes(1),
+      "series/image2": dicomBytes(2),
+      "series/image3": dicomBytes(3),
+      "series/image4": dicomBytes(4),
+      "series/image5": dicomBytes(5),
+      "series/image6": dicomBytes(6),
+      "series/image7": dicomBytes(7),
+    });
+    const result = await extractDicomZip(archive, 3);
+    expect(result.totalDicomFiles).toBe(7);
+    expect(result.omittedCount).toBe(4);
+    expect(result.files.map((item) => item.file.name)).toEqual(["0001-image1", "0004-image4", "0007-image7"]);
+    expect(result.files.every((item) => item.file.type === "application/dicom")).toBe(true);
+    expect(result.selectionNote).toContain("3 of 7 DICOM files");
+    expect(result.selectionNote).toContain("Review the complete original study");
   });
 
   it("rejects ZIP archives that contain no DICOM Part 10 images", async () => {
     const archive = archiveFile({ "readme.txt": new Uint8Array([1, 2, 3]) });
-    await expect(extractDicomZip(archive)).rejects.toThrow("No DICOM Part 10 images");
+    await expect(extractDicomZip(archive, 5)).rejects.toThrow("No DICOM Part 10 images");
   });
 });

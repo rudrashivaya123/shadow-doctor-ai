@@ -8,7 +8,7 @@
 
 ## In progress
 
-- Add complete DICOM ZIP study upload and batched AI analysis of every image, with progress tracking and persistent coverage notes; remove representative-only selection.
+- Add DICOM ZIP study extraction, representative slice selection, and persistent analysis limitations to the AI Radiology Report Generator.
 
 ## Planned, not started
 

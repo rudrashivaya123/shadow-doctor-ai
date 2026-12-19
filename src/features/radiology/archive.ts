@@ -8,17 +8,24 @@ export const MAX_DICOM_ZIP_ENTRIES = 2_000;
 export interface ExtractedDicomFile {
   file: File;
   analysisNote: string;
-  displayNote: string;
 }
 
 export interface DicomZipExtractionResult {
   files: ExtractedDicomFile[];
   totalDicomFiles: number;
-  coverageNote: string;
+  omittedCount: number;
+  selectionNote: string;
 }
 
 export function isDicomZip(file: File): boolean {
   return file.name.toLowerCase().endsWith(".zip") || ["application/zip", "application/x-zip-compressed"].includes(file.type);
+}
+
+export function selectEvenlySpaced<T>(items: T[], limit: number): T[] {
+  if (limit <= 0) return [];
+  if (items.length <= limit) return items;
+  if (limit === 1) return [items[0]];
+  return Array.from({ length: limit }, (_, index) => items[Math.round(index * (items.length - 1) / (limit - 1))]);
 }
 
 async function readArchiveBytes(file: File): Promise<Uint8Array> {
@@ -46,11 +53,11 @@ function safeEntryName(path: string): string {
   return name.slice(-180);
 }
 
-export async function extractDicomZip(file: File, availableCapacity = MAX_DICOM_ZIP_ENTRIES): Promise<DicomZipExtractionResult> {
+export async function extractDicomZip(file: File, limit: number): Promise<DicomZipExtractionResult> {
   if (!isDicomZip(file)) throw new Error("Choose a ZIP archive containing DICOM images.");
   if (file.size === 0) throw new Error(`${file.name} is empty.`);
   if (file.size > MAX_DICOM_ZIP_BYTES) throw new Error(`${file.name} exceeds the 100 MB ZIP limit.`);
-  if (availableCapacity < 1) throw new Error("This study already has the maximum of 2,000 images.");
+  if (limit < 1) throw new Error("Remove an image before adding another DICOM ZIP study.");
 
   const archiveBytes = await readArchiveBytes(file);
   if (archiveBytes.length < 4 || archiveBytes[0] !== 0x50 || archiveBytes[1] !== 0x4b || archiveBytes[2] !== 0x03 || archiveBytes[3] !== 0x04) {
@@ -63,7 +70,7 @@ export async function extractDicomZip(file: File, availableCapacity = MAX_DICOM_
   try {
     unzipped = unzipSync(archiveBytes, {
       filter: (entry) => {
-        if (entry.name.endsWith("/") || entry.name.startsWith("__MACOSX/") || entry.name.split("/").pop()?.toUpperCase() === "DICOMDIR") return false;
+        if (entry.name.endsWith("/") || entry.name.startsWith("__MACOSX/")) return false;
         entryCount += 1;
         if (entryCount > MAX_DICOM_ZIP_ENTRIES) throw new Error("ZIP archives can contain at most 2,000 files.");
         extractedBytes += entry.originalSize;
@@ -83,21 +90,23 @@ export async function extractDicomZip(file: File, availableCapacity = MAX_DICOM_
     .map(([path, bytes], index) => ({ path, bytes, index }));
 
   if (!dicomEntries.length) throw new Error("No DICOM Part 10 images were found in this ZIP archive.");
-  if (dicomEntries.length > availableCapacity) {
-    throw new Error(`This ZIP contains ${dicomEntries.length} DICOM files, but this study has capacity for ${availableCapacity} more. No files were omitted automatically.`);
-  }
   for (const entry of dicomEntries) {
     if (entry.bytes.byteLength > MAX_RADIOLOGY_FILE_BYTES) throw new Error(`${safeEntryName(entry.path)} exceeds the 20 MB DICOM file limit.`);
   }
 
-  const coverageNote = `ZIP ${file.name}: complete study queued; all ${dicomEntries.length} DICOM files will be analysed in batches of up to five images.`;
+  const selected = selectEvenlySpaced(dicomEntries, limit);
+  const omittedCount = dicomEntries.length - selected.length;
+  const selectionNote = omittedCount > 0
+    ? `ZIP ${file.name}: ${selected.length} of ${dicomEntries.length} DICOM files were selected evenly by archive file order, including the first and last; ${omittedCount} were not analysed. Review the complete original study.`
+    : `ZIP ${file.name}: all ${dicomEntries.length} DICOM file(s) were included for AI analysis.`;
+
   return {
     totalDicomFiles: dicomEntries.length,
-    coverageNote,
-    files: dicomEntries.map((entry) => ({
+    omittedCount,
+    selectionNote,
+    files: selected.map((entry) => ({
       file: new File([arrayBufferCopy(entry.bytes)], `${String(entry.index + 1).padStart(4, "0")}-${safeEntryName(entry.path)}`, { type: "application/dicom" }),
-      analysisNote: `${coverageNote} Archive entry: ${entry.path.slice(0, 500)}.`,
-      displayNote: `Complete ZIP study · file ${entry.index + 1} of ${dicomEntries.length}`,
+      analysisNote: `${selectionNote} Archive entry: ${entry.path.slice(0, 500)}.`,
     })),
   };
 }
