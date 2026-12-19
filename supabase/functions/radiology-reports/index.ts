@@ -2,6 +2,7 @@ import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.49.4";
 import { GatewayError, streamResponse } from "npm:@lovable.dev/ai-gateway";
 import type {} from "../_shared/ai-gateway/models.d.ts";
+import { RADIOLOGY_MODEL as MODEL, radiologyModelRequest, type VisionContent } from "./model-request.ts";
 import {
   buildRadiologyPrompt,
   radiologyActionSchema,
@@ -13,7 +14,6 @@ import {
 } from "./report-contract.ts";
 
 const BUCKET = "radiology-images";
-const MODEL = "openai/gpt-6-astra";
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 const MAX_STUDY_IMAGES = 2_000;
 const ANALYSIS_BATCH_SIZE = 5;
@@ -43,7 +43,6 @@ type ImageRow = Record<string, unknown> & {
   analysis_note: string;
 };
 type VerifiedImage = { id: string; blob: Blob; mime: string; note: string };
-type VisionContent = Array<{ type: "input_text"; text: string } | { type: "input_image"; image_url: string; detail: "high" }>;
 
 function response(data: unknown, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
@@ -188,14 +187,8 @@ function bytesToBase64(bytes: Uint8Array) {
   return btoa(binary);
 }
 
-async function requestStructuredReport(instructions: string, content: VisionContent, effort: "high" | "medium" = "high"): Promise<unknown> {
-  const stream = await streamResponse({
-    model: MODEL,
-    instructions,
-    input: [{ role: "user", content }],
-    reasoning: { effort },
-    text: { format: { type: "json_schema", name: "radiology_report", schema: REPORT_JSON_SCHEMA, strict: true } },
-  });
+async function requestStructuredReport(instructions: string, content: VisionContent, effort: "low" | "medium" = "low"): Promise<unknown> {
+  const stream = await streamResponse(radiologyModelRequest(instructions, content, REPORT_JSON_SCHEMA, effort));
   let output = "";
   let refusal = "";
   let incomplete = "";

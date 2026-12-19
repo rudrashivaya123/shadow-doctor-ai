@@ -1,5 +1,9 @@
 # ShadowMD roadmap
 
+## In progress
+
+- Test the approved faster image-capable radiology model with complete-study coverage, saved progress and mandatory review safeguards; measure actual latency before claiming the one-to-two-minute target.
+
 ## Completed
 
 - Generation streams keepalive frames with actionable terminal errors; five-image downloads run concurrently, final synthesis uses medium reasoning with the existing model, and interruption recovery displays saved counts without automatically replaying inference.
